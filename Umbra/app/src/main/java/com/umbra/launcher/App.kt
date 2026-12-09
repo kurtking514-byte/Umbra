@@ -48,6 +48,7 @@ class App : Application() {
             }
         }, f)
         Schedule.sync(this)
+        HeatGuard.sync() // picks up a game still running after a restart, or puts back brightness left dimmed
         // Extra power: when Shizuku connects (e.g. after a restart), finish any undo that had to wait for it.
         runCatching { rikka.shizuku.Shizuku.addBinderReceivedListenerSticky { ModeEngine.retryPending() } }
     }

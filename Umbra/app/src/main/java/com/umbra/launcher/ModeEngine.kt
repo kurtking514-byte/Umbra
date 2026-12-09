@@ -49,6 +49,7 @@ object ModeEngine {
             applyMode(mode, gamePkg)
             if (why == Reason.SURVIVAL) remindSurvival()
             changed()
+            main.post { HeatGuard.sync() }
         }
     }
 

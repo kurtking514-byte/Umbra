@@ -69,15 +69,24 @@ class SettingsActivity : Activity() {
         g2.addView(c.row("Game mode when a game opens", "Back to your previous mode when you return home",
             c.toggle(App.prefs.getBoolean("auto_game", true), Mode.GAME_PERF.color) { App.prefs.edit().putBoolean("auto_game", it).apply() }))
 
+        page.section("Speed")
+        val gs = page.group()
+        gs.addView(c.row("Instant app opening", "Apps appear right away instead of zooming in slowly",
+            c.toggle(App.prefs.getBoolean("fast_open", true), Ui.TEXT) { App.prefs.edit().putBoolean("fast_open", it).apply() }))
+        gs.addView(c.divider())
+        gs.addView(c.row("Heat guard in games", if (Access.canWriteSettings()) "When the phone gets hot, dims the screen a little so games don't slow down. Puts it back after."
+            else "When the phone gets hot, tells you to dim the screen. Allow \"rotate and brightness\" in Permissions and it does it for you.",
+            c.toggle(HeatGuard.enabled(), Mode.GAME_PERF.color) { App.prefs.edit().putBoolean("heat_guard", it).apply(); HeatGuard.sync() }))
+
         page.section("Helpful")
         val g3 = page.group()
-        g3.addView(c.row("Cleaner", "Remove built-in junk apps, or switch them off") {
+        g3.addView(c.row("Cleaner", "See what's slowing your phone, and remove junk apps") {
             startActivity(Intent(this, CleanerActivity::class.java))
         })
 
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.2", "A light home screen with modes. No Developer options needed."))
+        g4.addView(c.row("Umbra 0.3", "A light home screen with modes. No Developer options needed."))
     }
 
     private fun pickTime(min: Int, done: (Int) -> Unit) {

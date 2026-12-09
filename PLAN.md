@@ -161,6 +161,16 @@ Cleaner without Extra power: "Remove" for removable extras, "Info" (App info →
 Tested on the emulator (Android 17): setup ticks itself off; Sleep → alarms-only + grayscale + dark, all put back by Daily; Watch → rotate + auto-brightness + silence, put back; pills open Android's pop-ups and clear themselves; Study greys out YouTube; PC script switches an app off and back on.
 Note: Android reserves the "Bedtime" rule type for Digital Wellbeing, so Sleep uses a normal type.
 
+## Status — 10 Dec 2026 (v0.3: speed)
+
+Focus is speed, not limits. Three additions, all without Developer options:
+- **Instant app opening** (Settings → Speed): apps fade in over 120 ms instead of Android's slower zoom. On by default.
+- **Heat guard in games** (Settings → Speed): while a Game mode is on, Umbra listens for Android's "getting hot" warning (thermal status + forecast, using the phone's own heat levels on Android 15+). When hot it dims the screen to 70% and says so; it puts the brightness back when the phone cools or the game ends, unless you changed it yourself. Without "Modify system settings" it only tells you. Listens only during games.
+- **Cleaner → "What's slowing your phone"**: storage fullness (with "Free up" when 85%+ full), and with "Usage access" allowed once: apps not opened in 30+ days (biggest first, Remove/Info) and the apps using the most space (with cache size; Info → Storage → Clear cache). Scans only while the Cleaner is open.
+
+Tested on the emulator: heat guard dims at a faked hot status, restores when cooled, dims again, restores on Daily; Clock opens with the fast fade; Cleaner shows the Allow row, then the lists after access is allowed.
+Not tested: whether Realme sends the heat warning early enough. Test in a long game on the phone.
+
 ## Gaps vs standard launchers (checked 9 Dec 2026)
 Compared with Lawnchair, Neo Launcher, ARK Launcher and LineageOS Trebuchet (all but ARK are Google's Launcher3).
 
@@ -171,7 +181,7 @@ Compared with Lawnchair, Neo Launcher, ARK Launcher and LineageOS Trebuchet (all
    ~~4 (partly). Paused apps should look paused in search.~~ Done in v0.2 (greyed out, "Open anyway" on hold).
 4. Paused apps (Study, Survival) should look paused in search, not surprise you with Android's "app paused" box. Also refresh the list when apps are paused or unpaused.
 5. Free memory when Android asks (`onTrimMemory`: drop the icon cache). Launcher3 does this.
-6. Open apps with a zoom from the tapped row (launch animation), like Launcher3.
+6. ~~Open apps with a zoom from the tapped row (launch animation), like Launcher3.~~ Replaced in v0.3 by Instant app opening (a fast fade), which is quicker.
 
 **Should-have**
 7. Work profile and Private Space (Android 15+): show paused work apps, private apps tab.

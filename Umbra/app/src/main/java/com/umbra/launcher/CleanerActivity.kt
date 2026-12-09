@@ -76,22 +76,30 @@ val BLOAT = listOf(
 class CleanerActivity : Activity() {
     private lateinit var page: Page
     private val main = Handler(Looper.getMainLooper())
+    private var scan: SlowScan.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        page = Page(this, "Cleaner", "Remove or switch off what you never use. Everything can be brought back.")
+        page = Page(this, "Cleaner", "See what's slowing your phone, and remove what you never use. Everything can be brought back.")
     }
 
     override fun onResume() {
         super.onResume()
         syncBackgroundBlock()
+        scan = null
         build()
+        if (SlowScan.allowed()) App.bg.execute {
+            val r = SlowScan.run()
+            main.post { if (!isFinishing) { scan = r; build() } }
+        }
     }
 
     private fun build() {
         val c = page.ctx
         page.column.removeAllViews()
         val ready = Shell.ready
+
+        slowSection()
 
         page.section("Built-in apps")
         val installed = BLOAT.mapNotNull { b -> appInfo(b.pkg)?.let { b to it } }.distinctBy { it.first.pkg }
@@ -178,6 +186,66 @@ class CleanerActivity : Activity() {
                 pressable { confirmUndo() }
             }, lp().margins(t = c.dp(26)))
         }
+    }
+
+    /** Storage fullness, apps you never open, and the apps taking the most space. */
+    private fun slowSection() {
+        val c = page.ctx
+        page.section("What's slowing your phone")
+        val g = page.group()
+        val st = SlowScan.storage()
+        val pct = (100 - st.free * 100 / st.total.coerceAtLeast(1)).toInt()
+        val full = pct >= 85
+        g.addView(c.row("Storage $pct% full", "${SlowScan.size(st.free)} free of ${SlowScan.size(st.total)}." +
+            if (full) " A nearly full phone gets slower. Freeing space helps." else " Plenty of room, this isn't slowing you down.",
+            if (full) smallButton("Free up") { openStorage() } else null) { openStorage() }.apply {
+            (tag as? android.widget.TextView)?.setTextColor(if (full) Ui.CAREFUL else Ui.DIM)
+        })
+
+        if (!SlowScan.allowed()) {
+            g.addView(c.divider())
+            g.addView(c.row("Find apps you never use", "Allow \"Usage access\" for Umbra once. Umbra only reads when apps were last opened, on this phone.",
+                smallButton("Allow") { SlowScan.openAccess(this) }) { SlowScan.openAccess(this) })
+            return
+        }
+        val r = scan
+        if (r == null) { g.addView(c.divider()); g.addView(c.row("Checking your apps…")); return }
+
+        val pm = packageManager
+        fun appRow(pkg: String, sub: String, system: Boolean, removeFirst: Boolean): android.view.View {
+            val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+            val remove = removeFirst && !system
+            return c.row(label, sub, smallButton(if (remove) "Remove" else "Info") {
+                if (remove) startSafe(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
+                else startSafe(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+            })
+        }
+
+        page.section("Apps you never open")
+        val gu = page.group()
+        if (r.unused.isEmpty()) gu.addView(c.row("None", "You've opened every app in the last 30 days."))
+        r.unused.forEachIndexed { i, a ->
+            if (i > 0) gu.addView(c.divider())
+            val days = if (a.lastUsed <= 0) "Not opened in over 2 months" else "Not opened in ${(System.currentTimeMillis() - a.lastUsed) / 86_400_000L} days"
+            gu.addView(appRow(a.pkg, "$days · ${SlowScan.size(a.total)}", a.system, true))
+        }
+        page.column.addView(c.text("Apps you don't use can still wake up in the background and take memory. Removing them frees it for good.",
+            12f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(2), l = c.dp(4), r = c.dp(4)))
+
+        page.section("Using the most space")
+        val gb = page.group()
+        r.biggest.forEachIndexed { i, a ->
+            if (i > 0) gb.addView(c.divider())
+            val cache = if (a.cache >= 20L shl 20) " · ${SlowScan.size(a.cache)} can be cleaned" else ""
+            gb.addView(appRow(a.pkg, "${SlowScan.size(a.total)}$cache", a.system, false))
+        }
+        page.column.addView(c.text("Info opens the app's page: tap Storage, then Clear cache. Your accounts and files stay.",
+            12f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(2), l = c.dp(4), r = c.dp(4)))
+    }
+
+    private fun openStorage() {
+        if (!startSafe(Intent(android.os.storage.StorageManager.ACTION_MANAGE_STORAGE)))
+            startSafe(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
     }
 
     private fun smallButton(label: String, onClick: () -> Unit) = page.ctx.text(label, 13f, Ui.TEXT, Ui.MEDIUM).apply {

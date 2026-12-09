@@ -133,10 +133,13 @@ object Apps {
         if (force && Shell.ready) Shell.run("cmd package unsuspend --user 0 ${e.pkg}")
         counts.edit().putInt(e.key, count(e) + 1).apply()
         if (e.isGame) ModeEngine.onGameLaunch(e.pkg)
+        // Instant opening: a 120 ms fade instead of Android's slower zoom (Settings → Speed).
+        val opts = if (App.prefs.getBoolean("fast_open", true))
+            android.app.ActivityOptions.makeCustomAnimation(ctx, R.anim.open_fast, R.anim.stay).toBundle() else null
         try {
-            la.startMainActivity(android.content.ComponentName(e.pkg, e.cls), e.user, bounds, null)
+            la.startMainActivity(android.content.ComponentName(e.pkg, e.cls), e.user, bounds, opts)
         } catch (_: Exception) {
-            ctx.packageManager.getLaunchIntentForPackage(e.pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            ctx.packageManager.getLaunchIntentForPackage(e.pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts) }
         }
         return true
     }
