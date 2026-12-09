@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <!-- Cleaner's "What's slowing your phone": when apps were last opened and how much space they take. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- Android 15+: lets the home app see Private Space (only while it's unlocked). -->
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <!-- The Cleaner must see built-in apps by name to switch them off. Fine for a personal launcher. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -60,6 +62,31 @@
         <activity android:name=".ModeSettingsActivity" android:exported="false" />
         <activity android:name=".AppPickerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".CleanerActivity" android:exported="false" />
+
+        <!-- "Add to home screen" from Chrome, Maps, Contacts and others. -->
+        <activity
+            android:name=".PinRequestActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
+        <!-- Double-tap to lock without Extra power. Listens to no events and reads no screen content. -->
+        <service
+            android:name=".LockService"
+            android:exported="true"
+            android:label="@string/lock_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/lock_service" />
+        </service>
 
         <receiver android:name=".Receiver" android:exported="false" />
         <receiver android:name=".BootReceiver" android:exported="true">

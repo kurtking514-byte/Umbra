@@ -171,25 +171,41 @@ Focus is speed, not limits. Three additions, all without Developer options:
 Tested on the emulator: heat guard dims at a faked hot status, restores when cooled, dims again, restores on Daily; Clock opens with the fast fade; Cleaner shows the Allow row, then the lists after access is allowed.
 Not tested: whether Realme sends the heat warning early enough. Test in a long game on the phone.
 
+## Status — 10 Dec 2026 (v0.4: everything on the list)
+
+- **Quick apps**: swipe left on Home. Pinned apps as big icons (most used until you pin some), plus shortcuts other apps added. Swipe right or Back to return. Pin/unpin from any app's hold menu.
+- **Hold menu** (search, Most used, Quick apps): the app's own shortcuts first (recent chats, "New alarm"…), then Pin, Open anyway, App info, game, Hide, Uninstall. Menus now have a dark card background.
+- **"Add to home screen"** from other apps is accepted (no icon grid, so it lands on Quick apps and in search, marked "· shortcut"). The calling app stays on screen.
+- **Memory**: icon pictures are dropped when Android says it's short on memory (`onTrimMemory`, app and Home).
+- **Hidden apps**: hold → Hide; Settings → Hidden apps to bring back.
+- **Search the web**: a "Search the web for …" pill under results; Enter searches the web when nothing matches.
+- **Double-tap empty Home to lock**: Extra power if on, else a tiny accessibility service that listens to nothing and only presses "lock" (setup explains Realme's "Allow restricted settings").
+- **Work profile and Private Space**: work apps labelled "· work"; paused work apps / locked Private Space shown as a pill in search; a locked Private Space stays hidden.
+- **Backup**: Settings → Save/Load settings to a JSON file (choices only, not the current mode or undo lists).
+- **RAM (emulator, Home idle)**: Umbra 41 MB PSS; the Pixel launcher running in the background at the same time: 49 MB. Lawnchair comparison still needs the phone.
+
+Tested on the emulator: Quick apps opens/closes, pinning, Clock's shortcuts open, contact "Add to home screen" appears on Quick apps and in search, web search, hide, double-tap locks (accessibility path), work-profile app shows "· work", backup saves and loads.
+Not tested: low-memory trim (Android won't send it to a home app that has an accessibility service from the PC), Private Space (emulator has none), quiet work profile.
+
 ## Gaps vs standard launchers (checked 9 Dec 2026)
 Compared with Lawnchair, Neo Launcher, ARK Launcher and LineageOS Trebuchet (all but ARK are Google's Launcher3).
 
 **Must-have: a launcher feels broken without these**
-1. Long-press app shortcuts (e.g. a WhatsApp chat, Maps "Home"). All four have them. Uses `LauncherApps.getShortcuts`, works only as the default home app.
-2. "Add to home screen" from other apps (Chrome, Maps, Contacts). Today Umbra ignores the request. Fix: accept it and keep the shortcut in search.
+1. ~~Long-press app shortcuts~~ Done in v0.4.
+2. ~~"Add to home screen" from other apps~~ Done in v0.4 (Quick apps + search).
 3. ~~Bug: if Shizuku stops while a mode is on, the saved settings are never put back once Shizuku returns.~~ Fixed in v0.2: pending undo runs when Shizuku reconnects.
    ~~4 (partly). Paused apps should look paused in search.~~ Done in v0.2 (greyed out, "Open anyway" on hold).
-4. Paused apps (Study, Survival) should look paused in search, not surprise you with Android's "app paused" box. Also refresh the list when apps are paused or unpaused.
-5. Free memory when Android asks (`onTrimMemory`: drop the icon cache). Launcher3 does this.
+4. ~~Paused apps should look paused in search; refresh when paused/unpaused.~~ Done (v0.2).
+5. ~~Free memory when Android asks (`onTrimMemory`)~~ Done in v0.4.
 6. ~~Open apps with a zoom from the tapped row (launch animation), like Launcher3.~~ Replaced in v0.3 by Instant app opening (a fast fade), which is quicker.
 
 **Should-have**
-7. Work profile and Private Space (Android 15+): show paused work apps, private apps tab.
-8. Hide apps from search (Lawnchair, Neo, ARK).
-9. Search fallbacks: "Search the web" when nothing matches; settings pages (ARK).
-10. Double-tap Home to lock the screen (Lawnchair, ARK). Umbra can do it through Shizuku, no accessibility service needed.
-11. Back up and restore Umbra's settings (ARK, Lawnchair).
-12. Measure RAM against Lawnchair (build step 8).
+7. ~~Work profile and Private Space~~ Done in v0.4.
+8. ~~Hide apps from search~~ Done in v0.4.
+9. ~~Search the web when nothing matches~~ Done in v0.4 (settings pages in search: not done).
+10. ~~Double-tap Home to lock~~ Done in v0.4 (Extra power, or a no-events accessibility switch).
+11. ~~Back up and restore settings~~ Done in v0.4.
+12. Measure RAM against Lawnchair: Umbra measured on the emulator (41 MB); Lawnchair needs the phone.
 
 **Left out on purpose (keeps Umbra light)**
 Widgets, icon grid, dock and folders on Home, notification dots, icon packs and shapes, wallpaper, blur, news feed, extra pages.

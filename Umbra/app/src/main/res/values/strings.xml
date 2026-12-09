@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Umbra</string>
+    <string name="lock_service_label">Umbra: double-tap to lock</string>
+    <string name="lock_service_desc">Lets Umbra lock the screen when you double-tap Home. Umbra does not read anything on your screen; it only presses the lock button for you.</string>
 </resources>

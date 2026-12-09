@@ -69,6 +69,26 @@ class SettingsActivity : Activity() {
         g2.addView(c.row("Game mode when a game opens", "Back to your previous mode when you return home",
             c.toggle(App.prefs.getBoolean("auto_game", true), Mode.GAME_PERF.color) { App.prefs.edit().putBoolean("auto_game", it).apply() }))
 
+        page.section("Home and search")
+        val gh = page.group()
+        gh.addView(c.row("Quick apps", "Swipe left on Home. ${Pins.apps().size.let { if (it == 0) "Shows your most used apps until you pin some." else "$it pinned." }} Hold any app in search to pin it."))
+        gh.addView(c.divider())
+        val hidden = Lists.hidden().size
+        gh.addView(c.row("Hidden apps", if (hidden == 0) "None. Hold an app in search to hide it." else "$hidden hidden from search and Quick apps. Tap to change.") {
+            startActivity(Intent(this, AppPickerActivity::class.java).putExtra("key", Lists.KEY_HIDDEN).putExtra("title", "Hidden apps"))
+        })
+        gh.addView(c.divider())
+        val lockDetail = when {
+            !Lock.enabled() -> "Off"
+            Shell.ready -> "Double-tap empty space on Home. Uses Extra power."
+            Lock.ready() -> "Double-tap empty space on Home."
+            else -> "Needs one switch in Accessibility. Tap to set up."
+        }
+        gh.addView(c.row("Double-tap to lock", lockDetail,
+            c.toggle(Lock.enabled(), Ui.TEXT) { App.prefs.edit().putBoolean("dtap_lock", it).apply(); build() }) {
+            if (!Lock.ready()) Lock.setup(this)
+        })
+
         page.section("Speed")
         val gs = page.group()
         gs.addView(c.row("Instant app opening", "Apps appear right away instead of zooming in slowly",
@@ -84,9 +104,41 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, CleanerActivity::class.java))
         })
 
+        page.section("Backup")
+        val gb = page.group()
+        gb.addView(c.row("Save settings to a file", "Modes, app lists, pins, sleep schedule. Keep it for a new phone or a reinstall.") {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, "umbra-settings.json"), REQ_SAVE)
+        })
+        gb.addView(c.divider())
+        gb.addView(c.row("Load settings from a file", "Replaces your current choices with the saved ones.") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*"), REQ_LOAD)
+        })
+
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.3", "A light home screen with modes. No Developer options needed."))
+        g4.addView(c.row("Umbra 0.4", "A light home screen with modes. No Developer options needed."))
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        val ok = runCatching {
+            when (requestCode) {
+                REQ_SAVE -> { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.export(this).toByteArray()) }; "Settings saved." }
+                REQ_LOAD -> {
+                    val n = Backup.import(this, contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
+                    if (n < 0) "That file isn't an Umbra backup."
+                    else { Schedule.sync(this); HeatGuard.sync(); ModeEngine.changed(); "Loaded $n settings." }
+                }
+                else -> null
+            }
+        }.getOrElse { "Couldn't use that file." } ?: return
+        android.widget.Toast.makeText(this, ok, android.widget.Toast.LENGTH_SHORT).show()
+        build()
     }
 
     private fun pickTime(min: Int, done: (Int) -> Unit) {
@@ -95,6 +147,8 @@ class SettingsActivity : Activity() {
     }
 
     companion object {
+        private const val REQ_SAVE = 7
+        private const val REQ_LOAD = 8
         fun isHome(a: Activity): Boolean = a.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
     }
 }

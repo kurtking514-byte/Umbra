@@ -61,6 +61,8 @@ object Apps {
         val out = ArrayList<AppEntry>()
         val self = App.ctx.packageName
         for (user in la.profiles) {
+            // A locked Private Space stays invisible, like on the stock home screen.
+            if (Profiles.isPrivate(user) && Profiles.isQuiet(user)) continue
             for (info in la.getActivityList(null, user)) {
                 val ai = info.applicationInfo
                 if (ai.packageName == self) continue
@@ -84,6 +86,7 @@ object Apps {
                     override fun onPackagesUnavailable(p: Array<String>, u: UserHandle, r: Boolean) = refresh(null)
                     override fun onPackagesSuspended(p: Array<String>, u: UserHandle) = refresh(null)
                     override fun onPackagesUnsuspended(p: Array<String>, u: UserHandle) = refresh(null)
+                    override fun onShortcutsChanged(p: String, s: MutableList<android.content.pm.ShortcutInfo>, u: UserHandle) = Pins.invalidate()
                 })
             }
         }
@@ -91,14 +94,22 @@ object Apps {
 
     private fun refresh(pkg: String?) {
         if (pkg != null) iconCache.snapshot().keys.filter { it.startsWith("$pkg/") }.forEach { iconCache.remove(it) }
+        Pins.invalidate()
         loadAsync()
     }
+
+    /** Work profile or Private Space switched on or off. */
+    fun reload() = refresh(null)
+
+    /** Android is short on memory: drop the icon pictures (they reload when search opens). */
+    fun trimIcons() { iconCache.evictAll(); Pins.invalidate() }
 
     fun count(e: AppEntry): Int = counts.getInt(e.key, 0)
 
     /** Most-used apps, for the row shown before typing. */
     fun top(n: Int): List<AppEntry> {
-        val l = list
+        val hidden = Lists.hidden()
+        val l = list.filter { it.pkg !in hidden }
         val used = l.filter { count(it) > 0 }.sortedByDescending { count(it) }
         // Before anything has been used, start with your own apps, then the phone's built-in ones.
         return (used + l.filter { !it.system } + l).distinctBy { it.pkg }.take(n)
@@ -112,7 +123,9 @@ object Apps {
         val q = normalize(query.trim())
         if (q.isEmpty()) return emptyList()
         val scored = ArrayList<Pair<AppEntry, Int>>()
+        val hidden = Lists.hidden()
         for (e in list) {
+            if (e.pkg in hidden) continue
             val base = when {
                 e.norm.startsWith(q) -> 1000
                 e.words.any { it.startsWith(q) } -> 800
@@ -133,9 +146,7 @@ object Apps {
         if (force && Shell.ready) Shell.run("cmd package unsuspend --user 0 ${e.pkg}")
         counts.edit().putInt(e.key, count(e) + 1).apply()
         if (e.isGame) ModeEngine.onGameLaunch(e.pkg)
-        // Instant opening: a 120 ms fade instead of Android's slower zoom (Settings → Speed).
-        val opts = if (App.prefs.getBoolean("fast_open", true))
-            android.app.ActivityOptions.makeCustomAnimation(ctx, R.anim.open_fast, R.anim.stay).toBundle() else null
+        val opts = openOptions(ctx)
         try {
             la.startMainActivity(android.content.ComponentName(e.pkg, e.cls), e.user, bounds, opts)
         } catch (_: Exception) {
@@ -143,6 +154,10 @@ object Apps {
         }
         return true
     }
+
+    /** Instant opening: a 120 ms fade instead of Android's slower zoom (Settings → Speed). */
+    fun openOptions(ctx: Context): android.os.Bundle? = if (App.prefs.getBoolean("fast_open", true))
+        android.app.ActivityOptions.makeCustomAnimation(ctx, R.anim.open_fast, R.anim.stay).toBundle() else null
 
     fun openInfo(ctx: Context, e: AppEntry) {
         la.startAppDetailsActivity(android.content.ComponentName(e.pkg, e.cls), e.user, null, null)
@@ -161,14 +176,14 @@ object Apps {
         io.execute {
             val bmp = runCatching {
                 val info = la.resolveActivity(Intent(Intent.ACTION_MAIN).setClassName(e.pkg, e.cls), e.user)
-                toBitmap(info.getBadgedIcon(0), sizePx)
+                iconBitmap(info.getBadgedIcon(0), sizePx)
             }.getOrNull() ?: return@execute
             iconCache.put(e.key, bmp)
             main.post { if (view.tag == e.key) view.setImageBitmap(bmp) }
         }
     }
 
-    private fun toBitmap(d: Drawable, size: Int): Bitmap {
+    fun iconBitmap(d: Drawable, size: Int): Bitmap {
         if (d is BitmapDrawable && d.bitmap.width == size) return d.bitmap
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -217,6 +232,7 @@ object Lists {
     fun study(): Set<String> = get(KEY_STUDY) { studyDefault() }
     fun backgroundBlock(): Set<String> = get(KEY_BG_MODE) { DISTRACTING.intersect(installed()) }
     fun survivalAllow(): Set<String> = get(KEY_SURVIVAL_ALLOW) { emptySet() }
+    fun hidden(): Set<String> = get(KEY_HIDDEN) { emptySet() }
 
     /** Apps that must keep working in Survival, whatever the user picked. */
     fun essentials(): Set<String> {
@@ -259,6 +275,7 @@ object Lists {
     fun isPaused(pkg: String) = pkg in paused()
     fun invalidatePaused() { pausedCache = null }
 
+    const val KEY_HIDDEN = "list_hidden"
     const val KEY_STUDY = "list_study"
     const val KEY_BG_MODE = "list_bg_mode"
     const val KEY_SURVIVAL_ALLOW = "list_survival_allow"

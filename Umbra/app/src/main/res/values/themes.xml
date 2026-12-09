@@ -12,6 +12,11 @@
         <item name="android:colorAccent">#EDEDED</item>
         <item name="android:textColorPrimary">#EDEDED</item>
         <item name="android:windowAnimationStyle">@style/UmbraWindowAnim</item>
+        <item name="android:popupMenuStyle">@style/UmbraPopup</item>
+    </style>
+    <style name="UmbraPopup" parent="android:Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/popup_bg</item>
+        <item name="android:popupElevation">12dp</item>
     </style>
     <!-- Home itself: no window animation, wallpaper off (pure black saves OLED power). -->
     <style name="Theme.Umbra.Home">

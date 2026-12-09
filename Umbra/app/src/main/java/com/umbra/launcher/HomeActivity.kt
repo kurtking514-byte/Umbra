@@ -50,6 +50,8 @@ class HomeActivity : Activity() {
     private lateinit var modeLabel: TextView
     private lateinit var search: SearchLayer
     private lateinit var picker: PickerLayer
+    private lateinit var pinned: PinnedLayer
+    private lateinit var hint: View
     private lateinit var gestures: GestureDetector
     private var shownMode: Mode? = null
     private var charging = false
@@ -62,18 +64,36 @@ class HomeActivity : Activity() {
         buildHome()
         search = SearchLayer(this) { closeLayers() }
         picker = PickerLayer(this, onPick = { m -> closeLayers(); ModeEngine.switchTo(m) }, onClose = { closeLayers() })
+        pinned = PinnedLayer(this) { closeLayers() }
         root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(pinned.view, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(search.view, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(picker.view, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
         edgeToEdge(home, extraTop = dp(14), extraBottom = dp(18))
+        edgeToEdge(pinned.view, extraTop = dp(8))
         edgeToEdge(search.view, extraTop = dp(8), imeAware = true)
         edgeToEdge(picker.view, extraBottom = dp(12))
 
         gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                if (abs(vy) < abs(vx) || abs(vy) < dpf(500)) return false
+                val sideways = abs(vx) > abs(vy) && abs(vx) > dpf(500)
+                if (pinned.isOpen) {
+                    if (sideways && vx > 0) { closeLayers(); return true }
+                    return false
+                }
+                if (sideways) {
+                    if (vx < 0) { openPinned(); return true }
+                    return false
+                }
+                if (abs(vy) < dpf(500)) return false
                 if (vy < 0) openSearch() else expandNotifications()
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (pinned.isOpen || !onEmptySpace(e)) return false
+                Lock.lock(this@HomeActivity)
                 return true
             }
         })
@@ -123,16 +143,17 @@ class HomeActivity : Activity() {
         home.addView(todoBox, lp().margins(b = dp(6)))
 
         circle = ModeButton(this)
+        circle.defaultFocusHighlightEnabled = false
         circle.pressable(0.94f, onLong = { openSettings() }) { openPicker() }
         home.addView(circle, lp(dp(168), dp(168)))
         modeLabel = text("", 13f, Ui.DIM)
         home.addView(modeLabel, lp(WRAP, WRAP).margins(t = dp(2)))
 
-        val hint = vbox(Gravity.CENTER_HORIZONTAL).apply {
+        hint = vbox(Gravity.CENTER_HORIZONTAL).apply {
             minimumHeight = dp(44)
             gravity = Gravity.CENTER
             addView(icon(R.drawable.ic_up, Ui.FAINT, 0).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(12)) })
-            addView(text("Swipe up to search", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = dp(4)))
+            addView(text("Swipe up to search · left for quick apps", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = dp(4)))
             contentDescription = "Search apps"
             pressable { openSearch() }
         }
@@ -284,6 +305,19 @@ class HomeActivity : Activity() {
         closeLayers()
     }
 
+    /** Double-tap to lock only counts on empty space, not on the circle, the finish-up row or a mode's tiles. */
+    private fun onEmptySpace(e: MotionEvent): Boolean {
+        val r = android.graphics.Rect()
+        return listOf(circle, todoBox, extras, backPill, hint, modeLabel).none { v ->
+            v.visibility == View.VISIBLE && v.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt())
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) Apps.trimIcons()
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (!search.isOpen && !picker.isOpen) gestures.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
@@ -298,6 +332,13 @@ class HomeActivity : Activity() {
         watchBack(true)
     }
 
+    private fun openPinned() {
+        if (pinned.isOpen) return
+        search.close(false); picker.close(false)
+        pinned.open()
+        watchBack(true)
+    }
+
     private fun openPicker() {
         picker.open()
         watchBack(true)
@@ -306,12 +347,13 @@ class HomeActivity : Activity() {
     private fun closeLayers(animate: Boolean = true) {
         search.close(animate)
         picker.close(animate)
+        pinned.close(animate)
         watchBack(false)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (search.isOpen || picker.isOpen) closeLayers()
+        if (search.isOpen || picker.isOpen || pinned.isOpen) closeLayers()
     }
 
     /** Android 13+ handles Back with callbacks; listen only while a layer is open. */
@@ -433,9 +475,12 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
     private val heading = a.text("Most used", 13f, Ui.DIM)
     private val topRow = a.hbox()
     private val results = a.vbox()
-    private val empty = a.text("No app called that. Check the spelling.", 14f, Ui.DIM)
+    private val empty = a.text("No app called that.", 14f, Ui.DIM)
+    private val web = a.text("", 14f, Ui.TEXT, Ui.MEDIUM)
+    private val profileRow = a.hbox(Gravity.CENTER_HORIZONTAL)
     private val rows = ArrayList<Pair<LinearLayout, ImageView>>()
     private var shown: List<AppEntry> = emptyList()
+    private var shownShortcuts: List<android.content.pm.ShortcutInfo> = emptyList()
     var isOpen = false; private set
     private val iconPx = a.dp(36)
 
@@ -465,7 +510,7 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
             imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setPadding(a.dp(10), 0, 0, 0)
             setOnEditorActionListener { _, action, ev ->
-                if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { shown.firstOrNull()?.let { launch(it) }; true } else false
+                if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { enter(); true } else false
             }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
@@ -479,6 +524,7 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
 
         view.addView(heading, lp().margins(l = a.dp(24), t = a.dp(20), b = a.dp(10)))
         view.addView(topRow, lp().margins(l = a.dp(12), r = a.dp(12)))
+        view.addView(profileRow, lp().margins(t = a.dp(14), l = a.dp(12), r = a.dp(12)))
         results.background = a.card(20)
         results.clipToOutline = true
         view.addView(results, lp().margins(l = a.dp(16), r = a.dp(16)))
@@ -492,6 +538,22 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
         }
         empty.setPadding(a.dp(18), a.dp(18), a.dp(18), a.dp(18))
         results.addView(empty, lp())
+        web.apply {
+            background = a.pill(0xFF161618.toInt(), 100, Ui.LINE)
+            setPadding(a.dp(18), a.dp(12), a.dp(18), a.dp(12))
+            pressable { AppMenu.webSearch(a, field.text.toString().trim()); hideKeyboard() }
+        }
+        view.addView(web, lp(WRAP, WRAP).margins(l = a.dp(16), t = a.dp(12)))
+    }
+
+    /** Enter opens the top app, else the top added shortcut, else searches the web. */
+    private fun enter() {
+        val q = field.text.toString().trim()
+        when {
+            shown.isNotEmpty() -> launch(shown[0])
+            shownShortcuts.isNotEmpty() -> { Pins.start(a, shownShortcuts[0]); hideKeyboard() }
+            q.isNotEmpty() -> { AppMenu.webSearch(a, q); hideKeyboard() }
+        }
     }
 
     fun open() {
@@ -535,27 +597,63 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
         if (q.isBlank()) {
             heading.text = "Most used"
             results.visibility = View.GONE
+            web.visibility = View.GONE
             topRow.visibility = View.VISIBLE
             buildTop()
-            shown = emptyList()
+            buildProfiles()
+            shown = emptyList(); shownShortcuts = emptyList()
             return
         }
         heading.text = "Results"
         topRow.visibility = View.GONE
+        profileRow.visibility = View.GONE
         results.visibility = View.VISIBLE
-        shown = Apps.search(q)
+        shownShortcuts = Pins.searchShortcuts(q).take(2)
+        shown = Apps.search(q, rows.size - shownShortcuts.size)
         rows.forEachIndexed { i, (row, ic) ->
             val e = shown.getOrNull(i)
-            row.visibility = if (e == null) View.GONE else View.VISIBLE
+            val s = if (e == null) shownShortcuts.getOrNull(i - shown.size) else null
+            row.visibility = if (e == null && s == null) View.GONE else View.VISIBLE
             if (e != null) {
                 val paused = Lists.isPaused(e.pkg)
-                (row.getChildAt(1) as TextView).text = if (paused) "${e.label} · paused" else e.label
-                row.alpha = if (paused) 0.4f else 1f
+                val quiet = Profiles.isQuiet(e.user)
+                val name = e.label + Profiles.tag(e.user)
+                (row.getChildAt(1) as TextView).text = when { quiet -> "$name · off"; paused -> "$name · paused"; else -> name }
+                row.alpha = if (paused || quiet) 0.4f else 1f
                 Apps.bindIcon(ic, e, iconPx)
-                row.pressable(0.98f, onLong = { menu(row, e) }) { launch(e) }
+                row.pressable(0.98f, onLong = { AppMenu.show(a, row, e) { update() } }) { launch(e) }
+            } else if (s != null) {
+                (row.getChildAt(1) as TextView).text = "${Pins.label(s)} · shortcut"
+                row.alpha = 1f
+                ic.tag = null
+                ic.setImageBitmap(Pins.icon(a, s, iconPx))
+                row.pressable(0.98f, onLong = {
+                    PopupMenu(a, row).apply { menu.add(0, 1, 0, "Remove"); setOnMenuItemClickListener { Pins.unpin(s); update(); true }; show() }
+                }) { Pins.start(a, s); hideKeyboard() }
             }
         }
-        empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        empty.visibility = if (shown.isEmpty() && shownShortcuts.isEmpty()) View.VISIBLE else View.GONE
+        web.text = "Search the web for \u201C${q.trim()}\u201D  ›"
+        web.visibility = View.VISIBLE
+    }
+
+    /** Work apps paused, or Private Space: one pill each, shown before you type. */
+    private fun buildProfiles() {
+        profileRow.removeAllViews()
+        val pills = ArrayList<Pair<String, () -> Unit>>()
+        Profiles.workUser()?.let { u ->
+            if (Profiles.isQuiet(u)) pills += "Work apps are off · turn on" to { Profiles.setQuiet(u, false); Unit }
+        }
+        Profiles.privateUser()?.let { u ->
+            pills += if (Profiles.isQuiet(u)) "Private space · unlock" to { Profiles.setQuiet(u, false); Unit }
+                else "Private space · lock" to { Profiles.setQuiet(u, true); Unit }
+        }
+        profileRow.visibility = if (pills.isEmpty()) View.GONE else View.VISIBLE
+        for ((label, act) in pills) profileRow.addView(a.text(label, 13f, Ui.TEXT, Ui.MEDIUM).apply {
+            background = a.pill(0xFF161618.toInt(), 100, Ui.LINE)
+            setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
+            pressable { act(); onClose() }
+        }, lp(WRAP, WRAP).margins(l = a.dp(4), r = a.dp(4)))
     }
 
     private fun buildTop() {
@@ -569,37 +667,14 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
             t.addView(a.text(e.label, 12f, 0xFFC9C9CE.toInt()).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(a.dp(6), 0, a.dp(6), 0) },
                 lp(WRAP, WRAP).margins(t = a.dp(8)))
             if (Lists.isPaused(e.pkg)) t.alpha = 0.4f
-            t.pressable(onLong = { menu(t, e) }) { launch(e) }
+            t.pressable(onLong = { AppMenu.show(a, t, e) { update() } }) { launch(e) }
             topRow.addView(t, lp(0, a.dp(92), 1f).margins(l = a.dp(4), r = a.dp(4)))
         }
         if (Apps.list.isEmpty()) Apps.loadAsync { if (isOpen && field.text.isBlank()) buildTop() }
     }
 
-    private fun launch(e: AppEntry, force: Boolean = false) {
-        if (!Apps.launch(a, e, force = force)) {
-            android.widget.Toast.makeText(a, "Paused until ${ModeEngine.current.short} ends. Hold it to open anyway.", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        hideKeyboard()
-    }
-
-    private fun menu(anchor: View, e: AppEntry) {
-        PopupMenu(a, anchor).apply {
-            menu.add(0, 1, 0, "App info")
-            menu.add(0, 2, 1, if (e.isGame) "Don't treat as a game" else "Treat as a game (auto Game mode)")
-            menu.add(0, 3, 2, "Uninstall")
-            if (Lists.isPaused(e.pkg)) menu.add(0, 4, 3, "Open anyway")
-            setOnMenuItemClickListener {
-                when (it.itemId) {
-                    1 -> Apps.openInfo(a, e)
-                    2 -> Lists.setGame(e.pkg, !e.isGame)
-                    3 -> Apps.uninstall(a, e)
-                    4 -> launch(e, force = true)
-                }
-                true
-            }
-            show()
-        }
+    private fun launch(e: AppEntry) {
+        if (AppMenu.open(a, e)) hideKeyboard()
     }
 }
 

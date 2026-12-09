@@ -47,10 +47,23 @@ class App : Application() {
                 }
             }
         }, f)
+        // Work profile or Private Space turned on/off: refresh the app list.
+        val profiles = IntentFilter().apply {
+            addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE); addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE)
+            if (android.os.Build.VERSION.SDK_INT >= 31) { addAction(Intent.ACTION_PROFILE_AVAILABLE); addAction(Intent.ACTION_PROFILE_UNAVAILABLE) }
+        }
+        registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) = Apps.reload()
+        }, profiles)
         Schedule.sync(this)
         HeatGuard.sync() // picks up a game still running after a restart, or puts back brightness left dimmed
         // Extra power: when Shizuku connects (e.g. after a restart), finish any undo that had to wait for it.
         runCatching { rikka.shizuku.Shizuku.addBinderReceivedListenerSticky { ModeEngine.retryPending() } }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) Apps.trimIcons()
     }
 
     private fun freezeOnScreenOff() {
