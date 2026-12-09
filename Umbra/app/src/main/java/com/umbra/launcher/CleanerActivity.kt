@@ -5,7 +5,9 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -67,14 +69,17 @@ val BLOAT = listOf(
     Bloat("com.coloros.phonemanager", "Phone Manager", Safety.RISKY, "Realme's cleaner and permission tools"),
 )
 
-/** Cleaner: switch off junk, speed up animations, block apps in the background, freeze on screen off, undo all. */
+/**
+ * Cleaner. With Extra power: switches per app, animation speed, background blocking, freeze on screen off.
+ * Without it: Remove / App info per app, and a one-time clean from a PC (tools/pc-clean.ps1).
+ */
 class CleanerActivity : Activity() {
     private lateinit var page: Page
     private val main = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        page = Page(this, "Cleaner", "Switch off what you never use. Nothing is deleted; every switch can be turned back on.")
+        page = Page(this, "Cleaner", "Remove or switch off what you never use. Everything can be brought back.")
     }
 
     override fun onResume() {
@@ -88,27 +93,6 @@ class CleanerActivity : Activity() {
         page.column.removeAllViews()
         val ready = Shell.ready
 
-        if (!ready) {
-            val g = page.group()
-            g.addView(c.row("Shizuku isn't connected", "The Cleaner needs it to switch apps off. Tap to set it up.") {
-                startActivity(Intent(this, SetupActivity::class.java))
-            })
-        }
-
-        page.section("Speed")
-        val anim = App.prefs.getString("anim_level", "1") ?: "1"
-        page.column.addView(c.segmented(listOf("Normal", "Fast (0.5x)", "Off"), when (anim) { "0.5" -> 1; "0" -> 2; else -> 0 }) { i ->
-            if (!ready) { needShizuku(); return@segmented }
-            val v = listOf("1", "0.5", "0")[i]
-            App.prefs.edit().putString("anim_level", v).apply()
-            App.bg.execute {
-                if (App.prefs.getString("anim_orig", null) == null)
-                    App.prefs.edit().putString("anim_orig", Shell.getSetting("global", "animator_duration_scale") ?: "1").apply()
-                Shell.run(listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale").joinToString(" ; ") { "settings put global $it $v" })
-            }
-        }, lp())
-        page.column.addView(c.text("System animations only. Umbra itself always stays quick.", 12f, Ui.FAINT), lp().margins(t = c.dp(8), l = c.dp(4)))
-
         page.section("Built-in apps")
         val installed = BLOAT.mapNotNull { b -> appInfo(b.pkg)?.let { b to it } }.distinctBy { it.first.pkg }
         val g = page.group()
@@ -117,34 +101,104 @@ class CleanerActivity : Activity() {
             if (i > 0) g.addView(c.divider())
             val on = isOn(ai)
             val label = runCatching { packageManager.getApplicationLabel(ai).toString() }.getOrDefault(b.name)
-            val r = c.row(label, "${b.safety.label} · ${b.note}", c.toggle(on, Ui.TEXT) { want ->
-                if (!ready) { needShizuku(); build(); return@toggle }
+            val r = if (ready) c.row(label, "${b.safety.label} · ${b.note}", c.toggle(on, Ui.TEXT) { want ->
                 if (!want && b.safety == Safety.RISKY) confirmRisky(b) { setApp(b.pkg, false) } else setApp(b.pkg, want)
-            })
+            }) else {
+                // Without Extra power: apps that aren't part of the system can be removed like any app;
+                // the rest open App info, where Realme sometimes offers "Disable".
+                val removable = (ai.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+                val (action, state) = when {
+                    !on -> "Info" to "Off"
+                    removable -> "Remove" to b.note
+                    else -> "Info" to b.note
+                }
+                c.row(label, "${b.safety.label} · $state", smallButton(action) {
+                    if (action == "Remove") startSafe(Intent(Intent.ACTION_DELETE, Uri.parse("package:${b.pkg}")))
+                    else startSafe(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${b.pkg}")))
+                }).apply { if (!on) alpha = 0.5f }
+            }
             (r.tag as? android.widget.TextView)?.let { d ->
-                val s = android.text.SpannableString(d.text)
-                s.setSpan(android.text.style.ForegroundColorSpan(b.safety.color), 0, b.safety.label.length, 0)
-                d.text = s
+                val sp = android.text.SpannableString(d.text)
+                sp.setSpan(android.text.style.ForegroundColorSpan(b.safety.color), 0, b.safety.label.length, 0)
+                d.text = sp
             }
             g.addView(r)
+        }
+        if (!ready) page.column.addView(c.text("\"Remove\" uninstalls extras Realme lets you remove. \"Info\" opens the app's page: tap Disable if Realme shows it.",
+            12f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(8), l = c.dp(4), r = c.dp(4)))
+
+        if (!ready) {
+            page.section("Clean once from a PC")
+            val gp = page.group()
+            gp.addView(c.row("Switch off the rest for good", "For apps with no Disable button. Turn on Developer options for about 10 minutes, " +
+                "plug into the PC, run the clean, then turn Developer options off and restart. Apps stay off, and GCash works as normal.") { pcSteps() })
+        }
+
+        page.section("Speed")
+        if (ready) {
+            val anim = App.prefs.getString("anim_level", "1") ?: "1"
+            page.column.addView(c.segmented(listOf("Normal", "Fast (0.5x)", "Off"), when (anim) { "0.5" -> 1; "0" -> 2; else -> 0 }) { i ->
+                val v = listOf("1", "0.5", "0")[i]
+                App.prefs.edit().putString("anim_level", v).apply()
+                App.bg.execute {
+                    if (App.prefs.getString("anim_orig", null) == null)
+                        App.prefs.edit().putString("anim_orig", Shell.getSetting("global", "animator_duration_scale") ?: "1").apply()
+                    Shell.run(listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale").joinToString(" ; ") { "settings put global $it $v" })
+                }
+            }, lp())
+            page.column.addView(c.text("System animations only. Umbra itself always stays quick.", 12f, Ui.FAINT), lp().margins(t = c.dp(8), l = c.dp(4)))
+        } else {
+            val gs = page.group()
+            gs.addView(c.row("Faster animations", "Needs Extra power, or the PC clean (it can set them to 0.5x). Realme may put them back after an update.") {
+                startActivity(Intent(this, ExtraPowerActivity::class.java))
+            })
         }
 
         page.section("Background")
         val g2 = page.group()
-        g2.addView(c.row("Never run in the background", "${Lists.get(Lists.KEY_BG_ALWAYS) { emptySet() }.size} apps. They still work when you open them.") {
-            startActivity(Intent(this, AppPickerActivity::class.java).putExtra("key", Lists.KEY_BG_ALWAYS).putExtra("title", "Never in background"))
-        })
-        g2.addView(c.divider())
-        g2.addView(c.row("Stop when the screen turns off", "${Lists.get(Lists.KEY_FREEZE) { emptySet() }.size} apps. Fully closed each time you lock the phone.") {
-            startActivity(Intent(this, AppPickerActivity::class.java).putExtra("key", Lists.KEY_FREEZE).putExtra("title", "Stop on screen off"))
-        })
+        if (ready) {
+            g2.addView(c.row("Never run in the background", "${Lists.get(Lists.KEY_BG_ALWAYS) { emptySet() }.size} apps. They still work when you open them.") {
+                startActivity(Intent(this, AppPickerActivity::class.java).putExtra("key", Lists.KEY_BG_ALWAYS).putExtra("title", "Never in background"))
+            })
+            g2.addView(c.divider())
+            g2.addView(c.row("Stop when the screen turns off", "${Lists.get(Lists.KEY_FREEZE) { emptySet() }.size} apps. Fully closed each time you lock the phone.") {
+                startActivity(Intent(this, AppPickerActivity::class.java).putExtra("key", Lists.KEY_FREEZE).putExtra("title", "Stop on screen off"))
+            })
+        } else {
+            g2.addView(c.row("Stop apps running in the background", "Realme's own switch: open an app's battery page and turn off \"Allow background activity\".") {
+                startSafe(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            })
+        }
 
-        page.column.addView(c.text("Undo everything", 15f, Ui.RISKY, Ui.MEDIUM).apply {
-            gravity = Gravity.CENTER
-            background = c.pill(0xFF141416.toInt(), 100, withAlpha(Ui.RISKY, 0x55))
-            setPadding(0, c.dp(16), 0, c.dp(16))
-            pressable { confirmUndo() }
-        }, lp().margins(t = c.dp(26)))
+        if (ready || App.prefs.getStringSet("clean_log", emptySet())!!.isNotEmpty()) {
+            page.column.addView(c.text("Undo everything", 15f, Ui.RISKY, Ui.MEDIUM).apply {
+                gravity = Gravity.CENTER
+                background = c.pill(0xFF141416.toInt(), 100, withAlpha(Ui.RISKY, 0x55))
+                setPadding(0, c.dp(16), 0, c.dp(16))
+                pressable { confirmUndo() }
+            }, lp().margins(t = c.dp(26)))
+        }
+    }
+
+    private fun smallButton(label: String, onClick: () -> Unit) = page.ctx.text(label, 13f, Ui.TEXT, Ui.MEDIUM).apply {
+        background = page.ctx.pill(0xFF1C1C20.toInt(), 100, Ui.LINE)
+        setPadding(page.ctx.dp(14), page.ctx.dp(7), page.ctx.dp(14), page.ctx.dp(7))
+        pressable { onClick() }
+    }
+
+    private fun pcSteps() {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Clean once from a PC")
+            .setMessage(
+                "1. Settings → About phone → Version → tap Build number 7 times.\n" +
+                "2. Settings → Additional settings → Developer options → turn on USB debugging.\n" +
+                "3. Plug the phone into the PC and tap Allow on the phone.\n" +
+                "4. On the PC, run tools\\pc-clean.ps1 from the Umbra folder (or ask Claude to run it). It asks about each app first.\n" +
+                "5. Turn Developer options off and restart the phone.\n\n" +
+                "To bring an app back later: Settings → Apps → the app → Enable.",
+            )
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun appInfo(pkg: String): ApplicationInfo? = try {
@@ -213,7 +267,11 @@ class CleanerActivity : Activity() {
     }
 
     private fun undoAll() {
-        if (!Shell.ready) { needShizuku(); return }
+        if (!Shell.ready) {
+            App.prefs.edit().remove(Lists.KEY_BG_ALWAYS).remove(Lists.KEY_FREEZE).apply()
+            Toast.makeText(this, "Apps switched off from the PC come back with App info → Enable, or with Extra power.", Toast.LENGTH_LONG).show()
+            build(); return
+        }
         App.bg.execute {
             val cmds = ArrayList<String>()
             for (e in log()) {
@@ -231,6 +289,4 @@ class CleanerActivity : Activity() {
             main.post { Toast.makeText(this, "Everything is back to how it was.", Toast.LENGTH_SHORT).show(); if (!isFinishing) build() }
         }
     }
-
-    private fun needShizuku() = Toast.makeText(this, "Start Shizuku first (Settings → Shizuku).", Toast.LENGTH_SHORT).show()
 }

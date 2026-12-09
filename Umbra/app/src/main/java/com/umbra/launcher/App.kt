@@ -48,6 +48,8 @@ class App : Application() {
             }
         }, f)
         Schedule.sync(this)
+        // Extra power: when Shizuku connects (e.g. after a restart), finish any undo that had to wait for it.
+        runCatching { rikka.shizuku.Shizuku.addBinderReceivedListenerSticky { ModeEngine.retryPending() } }
     }
 
     private fun freezeOnScreenOff() {

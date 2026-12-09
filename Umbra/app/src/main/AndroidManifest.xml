@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- "Focus session done" notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- No-Developer-options path: Do Not Disturb + Android Modes, auto-rotate/brightness, uninstall buttons, reading Wi-Fi/Bluetooth state. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <!-- The Cleaner must see built-in apps by name to switch them off. Fine for a personal launcher. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -48,6 +54,7 @@
 
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".SetupActivity" android:exported="false" />
+        <activity android:name=".ExtraPowerActivity" android:exported="false" />
         <activity android:name=".ModeSettingsActivity" android:exported="false" />
         <activity android:name=".AppPickerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".CleanerActivity" android:exported="false" />

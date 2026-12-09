@@ -164,6 +164,45 @@ class Page(val activity: Activity, title: String, subtitle: String? = null) {
         inner.rise(distanceDp = 10, durationMs = 360)
     }
 
+    /** Progress bar at the top of a setup page. */
+    fun progress(done: Int, of: Int) {
+        val c = ctx
+        val bar = LinearLayout(c).apply { background = c.pill(0xFF17171A.toInt()) }
+        bar.addView(View(c).apply { background = c.pill(Ui.TEXT) }, LinearLayout.LayoutParams(0, c.dp(4), done.toFloat()))
+        bar.addView(View(c), LinearLayout.LayoutParams(0, c.dp(4), (of - done).toFloat()))
+        column.addView(bar, lp(MATCH, c.dp(4)))
+        column.addView(c.text("$done of $of done", 12f, Ui.FAINT), lp().margins(t = c.dp(8), b = c.dp(14)))
+    }
+
+    /** One numbered setup step that ticks itself off. */
+    fun step(n: Int, title: String, detail: String, ok: Boolean, action: String, onClick: () -> Unit) {
+        val c = ctx
+        val badge: View = if (ok) c.icon(R.drawable.ic_check, 0xFF000000.toInt(), 16).apply {
+            background = c.pill(Mode.TRAVEL.color)
+            setPadding(c.dp(5), c.dp(5), c.dp(5), c.dp(5))
+            layoutParams = LinearLayout.LayoutParams(c.dp(26), c.dp(26))
+        } else c.text("$n", 13f, Ui.DIM, Ui.MEDIUM).apply {
+            gravity = Gravity.CENTER
+            background = c.pill(0, 100, 0x33FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(c.dp(26), c.dp(26))
+        }
+        val r = c.hbox().apply {
+            background = c.card(20)
+            setPadding(c.dp(16), c.dp(16), c.dp(14), c.dp(16))
+            addView(badge)
+            val col = c.vbox()
+            col.addView(c.text(title, 16f, if (ok) Ui.DIM else Ui.TEXT))
+            col.addView(c.text(detail, 13f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(4)))
+            addView(col, lp(0, WRAP, 1f).margins(l = c.dp(14)))
+            if (!ok) addView(c.text(action, 13f, 0xFF000000.toInt(), Ui.MEDIUM).apply {
+                background = c.pill(Ui.TEXT)
+                setPadding(c.dp(14), c.dp(8), c.dp(14), c.dp(8))
+                pressable { onClick() }
+            })
+        }
+        column.addView(r, lp().margins(b = c.dp(8)))
+    }
+
     fun section(label: String) {
         column.addView(ctx.text(label.uppercase(), 12f, Ui.FAINT, Ui.MEDIUM).apply { letterSpacing = 0.08f },
             lp().margins(t = ctx.dp(22), b = ctx.dp(10), l = ctx.dp(4)))
@@ -225,3 +264,8 @@ fun Context.segmented(options: List<String>, selected: Int, accent: Int = Ui.TEX
     paint(selected)
     return bar
 }
+
+/** Opens a page; returns false instead of crashing if this phone doesn't have it. */
+fun Context.startSafe(i: android.content.Intent): Boolean = try {
+    startActivity(i); true
+} catch (_: Exception) { false }

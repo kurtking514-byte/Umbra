@@ -82,6 +82,8 @@ object Apps {
                     override fun onPackageChanged(p: String, u: UserHandle) = refresh(p)
                     override fun onPackagesAvailable(p: Array<String>, u: UserHandle, r: Boolean) = refresh(null)
                     override fun onPackagesUnavailable(p: Array<String>, u: UserHandle, r: Boolean) = refresh(null)
+                    override fun onPackagesSuspended(p: Array<String>, u: UserHandle) = refresh(null)
+                    override fun onPackagesUnsuspended(p: Array<String>, u: UserHandle) = refresh(null)
                 })
             }
         }
@@ -125,7 +127,10 @@ object Apps {
             .take(limit).map { it.first }
     }
 
-    fun launch(ctx: Context, e: AppEntry, bounds: Rect? = null) {
+    /** Opens the app. A paused app (Study, Survival) only opens with [force] ("Open anyway"). Returns false if paused. */
+    fun launch(ctx: Context, e: AppEntry, bounds: Rect? = null, force: Boolean = false): Boolean {
+        if (!force && Lists.isPaused(e.pkg)) return false
+        if (force && Shell.ready) Shell.run("cmd package unsuspend --user 0 ${e.pkg}")
         counts.edit().putInt(e.key, count(e) + 1).apply()
         if (e.isGame) ModeEngine.onGameLaunch(e.pkg)
         try {
@@ -133,6 +138,7 @@ object Apps {
         } catch (_: Exception) {
             ctx.packageManager.getLaunchIntentForPackage(e.pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
+        return true
     }
 
     fun openInfo(ctx: Context, e: AppEntry) {
@@ -185,7 +191,7 @@ object Lists {
     private fun installed(): Set<String> { Apps.ensureLoaded(); return Apps.list.map { it.pkg }.toSet() }
 
     fun get(key: String, default: () -> Set<String>): Set<String> = p.getStringSet(key, null) ?: default()
-    fun set(key: String, v: Set<String>) = p.edit().putStringSet(key, HashSet(v)).apply()
+    fun set(key: String, v: Set<String>) { p.edit().putStringSet(key, HashSet(v)).apply(); invalidatePaused() }
 
     fun isGame(e: AppEntry): Boolean {
         val added = p.getStringSet("games_added", emptySet())!!
@@ -231,6 +237,24 @@ object Lists {
         val keep = essentials() + survivalAllow()
         return Apps.list.filter { !it.system && it.pkg !in keep }.map { it.pkg }.toSet()
     }
+
+    @Volatile private var pausedCache: Pair<String, Set<String>>? = null
+
+    /** Apps paused right now by Study or Survival. Umbra's search greys them out; with Extra power Android pauses them too. */
+    fun paused(): Set<String> {
+        val m = ModeEngine.current
+        pausedCache?.let { if (it.first == m.key) return it.second }
+        val set = when {
+            m == Mode.STUDY && m.isOn(Tweak.PAUSE_DISTRACTING) -> study()
+            m == Mode.SURVIVAL && m.isOn(Tweak.ONLY_ESSENTIALS) -> survivalTargets()
+            else -> emptySet()
+        }
+        pausedCache = m.key to set
+        return set
+    }
+
+    fun isPaused(pkg: String) = pkg in paused()
+    fun invalidatePaused() { pausedCache = null }
 
     const val KEY_STUDY = "list_study"
     const val KEY_BG_MODE = "list_bg_mode"

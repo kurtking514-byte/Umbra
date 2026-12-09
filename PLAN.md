@@ -142,3 +142,47 @@ Built and running on an Android test phone (emulator, Android 17). Release APK: 
 - Known: on Android 17 the Cleaner's "remove for this user" fallback is refused; on Android 16 it should work.
 - Choices for each step (built option + alternatives) are on the previews canvas, section
   "The real app, and your choices".
+
+## Status — 9 Dec 2026 (v0.2: works without Developer options)
+
+Shizuku needs Developer options, and GCash won't open while they're on. So Umbra now works without them; Shizuku stays as optional "Extra power".
+
+Each mode change happens the best way available:
+- **Extra power (Shizuku) running** → everything automatic, as in v0.1.
+- **Automatic with normal permissions** (allowed once in setup):
+  - Do Not Disturb access → silence, plus an Android "Mode" per Umbra mode with grayscale and dark screen (Android 15+).
+  - Modify system settings → auto-rotate, auto-brightness.
+  - Umbra's own search → paused apps in Study and Survival (greyed out, hold → Open anyway).
+- **One tap** on Home's "Tap to finish" row → battery saver, refresh rate, Wi-Fi/data, location, Bluetooth. When the mode ends, a "Tap to put back" row offers to undo what you changed. Survival also sends a notification for battery saver.
+- **Not possible without Extra power** → stop background apps, animations off, Android game mode, block apps in background.
+
+Cleaner without Extra power: "Remove" for removable extras, "Info" (App info → Disable) for the rest, and `tools/pc-clean.ps1` for a one-time clean from the PC (asks per app, keeps a log, `-Undo` brings everything back).
+
+Tested on the emulator (Android 17): setup ticks itself off; Sleep → alarms-only + grayscale + dark, all put back by Daily; Watch → rotate + auto-brightness + silence, put back; pills open Android's pop-ups and clear themselves; Study greys out YouTube; PC script switches an app off and back on.
+Note: Android reserves the "Bedtime" rule type for Digital Wellbeing, so Sleep uses a normal type.
+
+## Gaps vs standard launchers (checked 9 Dec 2026)
+Compared with Lawnchair, Neo Launcher, ARK Launcher and LineageOS Trebuchet (all but ARK are Google's Launcher3).
+
+**Must-have: a launcher feels broken without these**
+1. Long-press app shortcuts (e.g. a WhatsApp chat, Maps "Home"). All four have them. Uses `LauncherApps.getShortcuts`, works only as the default home app.
+2. "Add to home screen" from other apps (Chrome, Maps, Contacts). Today Umbra ignores the request. Fix: accept it and keep the shortcut in search.
+3. ~~Bug: if Shizuku stops while a mode is on, the saved settings are never put back once Shizuku returns.~~ Fixed in v0.2: pending undo runs when Shizuku reconnects.
+   ~~4 (partly). Paused apps should look paused in search.~~ Done in v0.2 (greyed out, "Open anyway" on hold).
+4. Paused apps (Study, Survival) should look paused in search, not surprise you with Android's "app paused" box. Also refresh the list when apps are paused or unpaused.
+5. Free memory when Android asks (`onTrimMemory`: drop the icon cache). Launcher3 does this.
+6. Open apps with a zoom from the tapped row (launch animation), like Launcher3.
+
+**Should-have**
+7. Work profile and Private Space (Android 15+): show paused work apps, private apps tab.
+8. Hide apps from search (Lawnchair, Neo, ARK).
+9. Search fallbacks: "Search the web" when nothing matches; settings pages (ARK).
+10. Double-tap Home to lock the screen (Lawnchair, ARK). Umbra can do it through Shizuku, no accessibility service needed.
+11. Back up and restore Umbra's settings (ARK, Lawnchair).
+12. Measure RAM against Lawnchair (build step 8).
+
+**Left out on purpose (keeps Umbra light)**
+Widgets, icon grid, dock and folders on Home, notification dots, icon packs and shapes, wallpaper, blur, news feed, extra pages.
+
+**Limits no third-party launcher can fix**
+With gesture navigation, the "swipe up to go home" and recents animations belong to the system launcher (Quickstep). Lawnchair, Neo and ARK have the same limit; only Trebuchet, as a built-in system app, avoids it.

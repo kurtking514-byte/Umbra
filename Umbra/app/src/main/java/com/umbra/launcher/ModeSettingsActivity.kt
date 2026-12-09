@@ -58,7 +58,7 @@ class ModeSettingsActivity : Activity() {
         val g = group()
         mode.tweaks.forEachIndexed { i, (t, _) ->
             if (i > 0) g.addView(c.divider())
-            g.addView(c.row(t.label, t.detail, c.toggle(mode.isOn(t), mode.color) { mode.setOn(t, it) }))
+            g.addView(c.row(t.label, "${t.detail} · ${t.howNow()}", c.toggle(mode.isOn(t), mode.color) { mode.setOn(t, it) }))
         }
 
         val lists = ArrayList<Triple<String, String, String>>() // key, title, detail

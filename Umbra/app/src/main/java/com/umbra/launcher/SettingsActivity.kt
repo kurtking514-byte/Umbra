@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.view.View
 import android.widget.LinearLayout
 import rikka.shizuku.Shizuku
+import android.Manifest
 
 /** Long-press the mode circle to get here. Everything that isn't "the home screen" lives behind this. */
 class SettingsActivity : Activity() {
@@ -31,17 +32,18 @@ class SettingsActivity : Activity() {
 
         page.section("Setup")
         val g1 = page.group()
-        val shizuku = when (Shell.state()) {
-            Shell.State.READY -> "Connected. Modes and Cleaner can change settings."
-            Shell.State.NO_PERMISSION -> "Running, but Umbra isn't allowed yet"
-            Shell.State.NOT_RUNNING -> "Installed but not running (start it after each restart)"
-            Shell.State.NOT_INSTALLED -> "Not installed. Modes only change the look."
-        }
-        g1.addView(c.row("Shizuku", shizuku) { startActivity(Intent(this, SetupActivity::class.java)) })
-        g1.addView(c.divider())
-        g1.addView(c.row("Home app", if (isHome(this)) "Umbra is your home app" else "Not set yet. Tap to choose Umbra.") {
-            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+        val perms = listOf(Access.canSilence(), Access.canWriteSettings(), isHome(this)).count { it }
+        g1.addView(c.row("Permissions", if (perms == 3) "All allowed. No Developer options needed." else "$perms of 3 allowed. Tap to finish.") {
+            startActivity(Intent(this, SetupActivity::class.java))
         })
+        g1.addView(c.divider())
+        val shizuku = when (Shell.state()) {
+            Shell.State.READY -> "On. Every change happens by itself."
+            Shell.State.NO_PERMISSION -> "Shizuku is running, but Umbra isn't allowed yet"
+            Shell.State.NOT_RUNNING -> "Off. Optional; needs Developer options."
+            Shell.State.NOT_INSTALLED -> "Off. Optional; needs Developer options."
+        }
+        g1.addView(c.row("Extra power", shizuku) { startActivity(Intent(this, ExtraPowerActivity::class.java)) })
 
         page.section("Modes")
         val g2 = page.group()
@@ -69,13 +71,13 @@ class SettingsActivity : Activity() {
 
         page.section("Helpful")
         val g3 = page.group()
-        g3.addView(c.row("Cleaner", "Switch off built-in junk apps, speed up animations, undo anything") {
+        g3.addView(c.row("Cleaner", "Remove built-in junk apps, or switch them off") {
             startActivity(Intent(this, CleanerActivity::class.java))
         })
 
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.1", "A light home screen with modes. Pure black, nothing running in the background."))
+        g4.addView(c.row("Umbra 0.2", "A light home screen with modes. No Developer options needed."))
     }
 
     private fun pickTime(min: Int, done: (Int) -> Unit) {
@@ -88,17 +90,102 @@ class SettingsActivity : Activity() {
     }
 }
 
-/** First-time setup: install Shizuku, start it, allow Umbra, make Umbra the home app. Each step ticks itself off. */
+/**
+ * First-time setup without Developer options: make Umbra the home app, then allow two normal permissions.
+ * Each step ticks itself off. Extra power (Shizuku) is a separate, optional page.
+ */
 class SetupActivity : Activity() {
     private lateinit var page: Page
-    private val binderListener = Shizuku.OnBinderReceivedListener { runOnUiThread { build() } }
-    private val deadListener = Shizuku.OnBinderDeadListener { runOnUiThread { build() } }
-    private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { build() } }
+    private var before = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         App.prefs.edit().putBoolean("setup_seen", true).apply()
-        page = Page(this, "Set up Umbra", "Modes need Shizuku, a free helper app that lets Umbra switch settings and apps on and off. No rooting.")
+        page = Page(this, "Set up Umbra", "Three switches you allow once. No Developer options, so banking and e-wallet apps keep working.")
+    }
+
+    private fun perms() = "${Access.canSilence()}${Access.canWriteSettings()}"
+
+    override fun onResume() {
+        super.onResume()
+        // A permission was just allowed: apply the current mode again so it takes effect now.
+        if (before.isNotEmpty() && before != perms() && ModeEngine.current != Mode.DAILY) ModeEngine.reapply()
+        before = perms()
+        build()
+    }
+
+    private fun build() {
+        val c = page.ctx
+        page.column.removeAllViews()
+        val home = SettingsActivity.isHome(this)
+        val silence = Access.canSilence()
+        val write = Access.canWriteSettings()
+        val notify = Access.canNotify()
+        val done = listOf(home, silence, write).count { it }
+        page.progress(done, 3)
+
+        page.step(1, "Make Umbra your home app", "So the Home button opens Umbra", home, "Choose") {
+            val rm = getSystemService(RoleManager::class.java)
+            try { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 2) }
+            catch (_: Exception) { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+        }
+        page.step(2, "Allow silencing", "Find Umbra in the list and switch it on. Lets modes turn on Do Not Disturb" +
+            (if (Access.hasModes) ", grayscale and dark screen." else "."), silence, "Open") {
+            page.activity.startSafe(Access.silenceIntent())
+        }
+        page.step(3, "Allow rotate and brightness", "Switch on \"Allow modifying system settings\". Lets Watch turn on auto-rotate and auto-brightness.", write, "Open") {
+            page.activity.startSafe(Access.writeSettingsIntent())
+        }
+        if (!notify) page.step(4, "Notifications (optional)", "For \"Focus session done\" and the low-battery reminder", false, "Allow") {
+            if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3)
+        }
+
+        val tip = c.vbox().apply {
+            background = c.card(18, border = 0x664A3A10, top = 0x0DF5C044, bottom = 0x0DF5C044)
+            setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
+            addView(c.text("Realme tip: in Umbra's battery settings choose \"Allow background activity\", or Realme may stop the sleep schedule.", 13f, Mode.SURVIVAL.color)
+                .apply { setLineSpacing(0f, 1.35f) })
+            addView(c.text("Open Umbra's battery settings", 13f, Ui.TEXT, Ui.MEDIUM).apply {
+                setPadding(0, c.dp(12), 0, c.dp(2))
+                pressable { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+            })
+        }
+        page.column.addView(tip, lp().margins(t = c.dp(10)))
+
+        page.column.addView(c.row("Extra power (optional)", "For people who keep Developer options on: makes every change automatic") {
+            startActivity(Intent(this, ExtraPowerActivity::class.java))
+        }.apply { background = c.card(20) }, lp().margins(t = c.dp(10)))
+
+        page.column.addView(c.text(if (done == 3) "All set · Done" else "Skip for now", 15f, if (done == 3) 0xFF000000.toInt() else Ui.TEXT, Ui.MEDIUM).apply {
+            gravity = android.view.Gravity.CENTER
+            background = if (done == 3) c.pill(Ui.TEXT) else c.pill(0xFF141416.toInt(), 100, Ui.LINE)
+            setPadding(0, c.dp(16), 0, c.dp(16))
+            pressable { finish() }
+        }, lp().margins(t = c.dp(20)))
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        build()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        build()
+    }
+}
+
+/** Optional Shizuku page. Needs Developer options (Wireless debugging) and a restart of Shizuku after each phone restart. */
+class ExtraPowerActivity : Activity() {
+    private lateinit var page: Page
+    private val binderListener = Shizuku.OnBinderReceivedListener { runOnUiThread { build() } }
+    private val deadListener = Shizuku.OnBinderDeadListener { runOnUiThread { build() } }
+    private val permListener = Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { build(); ModeEngine.reapply() } }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        page = Page(this, "Extra power", "Optional. With Shizuku running, every mode change happens by itself, and the Cleaner can switch off any app.")
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(deadListener)
         Shizuku.addRequestPermissionResultListener(permListener)
@@ -120,88 +207,29 @@ class SetupActivity : Activity() {
         val installed = st != Shell.State.NOT_INSTALLED
         val running = st == Shell.State.READY || st == Shell.State.NO_PERMISSION
         val allowed = st == Shell.State.READY
-        val home = SettingsActivity.isHome(this)
-        val done = listOf(installed, running, allowed, home).count { it }
 
-        // progress bar
-        val bar = LinearLayout(c).apply { background = c.pill(0xFF17171A.toInt()) }
-        val fill = View(c).apply { background = c.pill(Ui.TEXT) }
-        bar.addView(fill, LinearLayout.LayoutParams(0, c.dp(4), done.toFloat()))
-        bar.addView(View(c), LinearLayout.LayoutParams(0, c.dp(4), (4 - done).toFloat()))
-        page.column.addView(bar, lp(MATCH, c.dp(4)))
-        page.column.addView(c.text("$done of 4 done", 12f, Ui.FAINT), lp().margins(t = c.dp(8), b = c.dp(14)))
-
-        step(1, "Install Shizuku", "Free, from the Play Store", installed, "Get it") {
-            openUri("market://details?id=${Shell.SHIZUKU_PKG}") || openUri("https://shizuku.rikka.app/download/")
-        }
-        step(2, "Start Shizuku", "In Shizuku tap Pairing, then Start. It uses Wireless debugging. Do this again after each restart.", running, "Open") {
-            packageManager.getLaunchIntentForPackage(Shell.SHIZUKU_PKG)?.let { startActivity(it) }
-        }
-        step(3, "Allow Umbra", "Tap Allow when Shizuku asks", allowed, "Allow") {
-            if (Shell.alive()) Shizuku.requestPermission(1)
-        }
-        step(4, "Make Umbra your home app", "So the Home button opens Umbra", home, "Choose") {
-            val rm = getSystemService(RoleManager::class.java)
-            try { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 2) }
-            catch (_: Exception) { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        }
-
-        val tip = c.vbox().apply {
+        val warn = c.vbox().apply {
             background = c.card(18, border = 0x664A3A10, top = 0x0DF5C044, bottom = 0x0DF5C044)
             setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
-            addView(c.text("Realme tip: in Battery settings, set Shizuku and Umbra to \"Allow background activity\", or Realme may close them.", 13f, Mode.SURVIVAL.color)
+            addView(c.text("Shizuku needs Developer options on. Some banking and e-wallet apps (like GCash) refuse to open while they're on. " +
+                "Without Extra power, Umbra still works: some changes become one tap instead.", 13f, Mode.SURVIVAL.color)
                 .apply { setLineSpacing(0f, 1.35f) })
-            addView(c.text("Open Umbra's battery settings", 13f, Ui.TEXT, Ui.MEDIUM).apply {
-                setPadding(0, c.dp(12), 0, c.dp(2))
-                pressable { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
-            })
         }
-        page.column.addView(tip, lp().margins(t = c.dp(10)))
+        page.column.addView(warn, lp().margins(b = c.dp(12)))
 
-        page.column.addView(c.text(if (done == 4) "All set · Done" else "Skip for now", 15f, if (done == 4) 0xFF000000.toInt() else Ui.TEXT, Ui.MEDIUM).apply {
-            gravity = android.view.Gravity.CENTER
-            background = if (done == 4) c.pill(Ui.TEXT) else c.pill(0xFF141416.toInt(), 100, Ui.LINE)
-            setPadding(0, c.dp(16), 0, c.dp(16))
-            pressable { finish() }
-        }, lp().margins(t = c.dp(20)))
-    }
-
-    private fun step(n: Int, title: String, detail: String, ok: Boolean, action: String, onClick: () -> Unit) {
-        val c = page.ctx
-        val badge: View = if (ok) c.icon(R.drawable.ic_check, 0xFF000000.toInt(), 16).apply {
-            background = c.pill(Mode.TRAVEL.color)
-            setPadding(c.dp(5), c.dp(5), c.dp(5), c.dp(5))
-            layoutParams = LinearLayout.LayoutParams(c.dp(26), c.dp(26))
-        } else c.text("$n", 13f, Ui.DIM, Ui.MEDIUM).apply {
-            gravity = android.view.Gravity.CENTER
-            background = c.pill(0, 100, 0x33FFFFFF)
-            layoutParams = LinearLayout.LayoutParams(c.dp(26), c.dp(26))
+        page.progress(listOf(installed, running, allowed).count { it }, 3)
+        page.step(1, "Install Shizuku", "Free, from the Play Store", installed, "Get it") {
+            openUri("market://details?id=${Shell.SHIZUKU_PKG}") || openUri("https://shizuku.rikka.app/download/")
         }
-        val r = c.hbox().apply {
-            background = c.card(20)
-            setPadding(c.dp(16), c.dp(16), c.dp(14), c.dp(16))
-            addView(badge)
-            val col = c.vbox()
-            col.addView(c.text(title, 16f, if (ok) Ui.DIM else Ui.TEXT))
-            col.addView(c.text(detail, 13f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(4)))
-            addView(col, lp(0, WRAP, 1f).margins(l = c.dp(14)))
-            if (!ok) addView(c.text(action, 13f, 0xFF000000.toInt(), Ui.MEDIUM).apply {
-                background = c.pill(Ui.TEXT)
-                setPadding(c.dp(14), c.dp(8), c.dp(14), c.dp(8))
-                pressable { onClick() }
-            })
+        page.step(2, "Start Shizuku", "In Shizuku tap Pairing, then Start. It uses Wireless debugging. Do this again after each restart.", running, "Open") {
+            packageManager.getLaunchIntentForPackage(Shell.SHIZUKU_PKG)?.let { startActivity(it) }
         }
-        page.column.addView(r, lp().margins(b = c.dp(8)))
+        page.step(3, "Allow Umbra", "Tap Allow when Shizuku asks", allowed, "Allow") {
+            if (Shell.alive()) Shizuku.requestPermission(1)
+        }
     }
 
     private fun openUri(u: String): Boolean = try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))); true
     } catch (_: Exception) { false }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        build()
-    }
-
 }

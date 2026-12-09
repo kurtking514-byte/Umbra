@@ -47,6 +47,7 @@ class HomeActivity : Activity() {
     private lateinit var batteryIcon: BatteryDrawable
     private lateinit var backPill: TextView
     private lateinit var extras: FrameLayout
+    private lateinit var todoBox: LinearLayout
     private lateinit var circle: ModeButton
     private lateinit var modeLabel: TextView
     private lateinit var search: SearchLayer
@@ -127,6 +128,9 @@ class HomeActivity : Activity() {
         home.addView(extras, lp().margins(t = dp(32)))
         home.addView(View(this), lp(1, 0, 1f))
 
+        todoBox = vbox(Gravity.CENTER_HORIZONTAL)
+        home.addView(todoBox, lp().margins(b = dp(6)))
+
         circle = ModeButton(this)
         circle.pressable(0.94f, onLong = { openSettings() }) { openPicker() }
         home.addView(circle, lp(dp(168), dp(168)))
@@ -162,6 +166,54 @@ class HomeActivity : Activity() {
             buildExtras(m)?.let { v -> extras.addView(v); if (animate) v.rise(80) }
         }
         updateBackPill()
+        renderTodos()
+    }
+
+    /**
+     * "Finish up" row: things Android doesn't let Umbra switch by itself. One tap opens the right Android page;
+     * each pill disappears once it's done. Hold the title to dismiss them all.
+     */
+    private fun renderTodos() {
+        val items = Todo.open()
+        todoBox.removeAllViews()
+        if (items.isEmpty()) { todoBox.visibility = View.GONE; return }
+        todoBox.visibility = View.VISIBLE
+        val m = ModeEngine.current
+        val title = if (items.all { it.startsWith("PERM_") }) "Allow once so ${m.short} can work"
+            else if (m == Mode.DAILY) "Tap to put back" else "Tap to finish ${m.short}"
+        todoBox.addView(text(title, 12f, Ui.FAINT).apply {
+            setOnLongClickListener { Todo.clear(); renderTodos(); true }
+        }, lp(WRAP, WRAP).margins(b = dp(8)))
+        val row = hbox(Gravity.CENTER)
+        val scroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(row)
+        }
+        for (item in items) {
+            row.addView(text("${Todo.label(item)}  ›", 13f, Ui.TEXT, Ui.MEDIUM).apply {
+                background = pill(0xFF161618.toInt(), 100, withAlpha(m.color, 0x55))
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                pressable {
+                    Todo.markTapped(item)
+                    if (!startSafe(Todo.intent(item))) startSafe(Intent(android.provider.Settings.ACTION_SETTINGS))
+                }
+            }, lp(WRAP, WRAP).margins(l = dp(4), r = dp(4)))
+        }
+        todoBox.addView(scroll, lp(WRAP, WRAP))
+    }
+
+    /** Android's pop-ups (Internet, Bluetooth) float over Home without pausing it: re-check the finish-up row when they close. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && todoBox.childCount > 0) renderTodos()
+    }
+
+    /** A permission asked for by the finish-up row was just allowed: apply the mode again so it takes effect. */
+    private fun checkNewPermissions() {
+        val asked = Todo.list().filter { it.startsWith("PERM_") }
+        if (asked.isNotEmpty() && asked.all { Todo.isDone(it) }) {
+            asked.forEach { Todo.remove(it) }
+            ModeEngine.reapply()
+        }
     }
 
     private fun buildExtras(m: Mode): View? = when (m) {
@@ -221,6 +273,7 @@ class HomeActivity : Activity() {
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         ModeEngine.listen(onModeChange)
         ModeEngine.onHomeShown()
+        checkNewPermissions()
         renderMode(animate = false)
         if (!search.isOpen && !picker.isOpen) circle.turn()
     }
@@ -507,7 +560,9 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
             val e = shown.getOrNull(i)
             row.visibility = if (e == null) View.GONE else View.VISIBLE
             if (e != null) {
-                (row.getChildAt(1) as TextView).text = e.label
+                val paused = Lists.isPaused(e.pkg)
+                (row.getChildAt(1) as TextView).text = if (paused) "${e.label} · paused" else e.label
+                row.alpha = if (paused) 0.4f else 1f
                 Apps.bindIcon(ic, e, iconPx)
                 row.pressable(0.98f, onLong = { menu(row, e) }) { launch(e) }
             }
@@ -525,14 +580,18 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
             Apps.bindIcon(ic, e, size)
             t.addView(a.text(e.label, 12f, 0xFFC9C9CE.toInt()).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(a.dp(6), 0, a.dp(6), 0) },
                 lp(WRAP, WRAP).margins(t = a.dp(8)))
+            if (Lists.isPaused(e.pkg)) t.alpha = 0.4f
             t.pressable(onLong = { menu(t, e) }) { launch(e) }
             topRow.addView(t, lp(0, a.dp(92), 1f).margins(l = a.dp(4), r = a.dp(4)))
         }
         if (Apps.list.isEmpty()) Apps.loadAsync { if (isOpen && field.text.isBlank()) buildTop() }
     }
 
-    private fun launch(e: AppEntry) {
-        Apps.launch(a, e)
+    private fun launch(e: AppEntry, force: Boolean = false) {
+        if (!Apps.launch(a, e, force = force)) {
+            android.widget.Toast.makeText(a, "Paused until ${ModeEngine.current.short} ends. Hold it to open anyway.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         hideKeyboard()
     }
 
@@ -541,11 +600,13 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
             menu.add(0, 1, 0, "App info")
             menu.add(0, 2, 1, if (e.isGame) "Don't treat as a game" else "Treat as a game (auto Game mode)")
             menu.add(0, 3, 2, "Uninstall")
+            if (Lists.isPaused(e.pkg)) menu.add(0, 4, 3, "Open anyway")
             setOnMenuItemClickListener {
                 when (it.itemId) {
                     1 -> Apps.openInfo(a, e)
                     2 -> Lists.setGame(e.pkg, !e.isGame)
                     3 -> Apps.uninstall(a, e)
+                    4 -> launch(e, force = true)
                 }
                 true
             }

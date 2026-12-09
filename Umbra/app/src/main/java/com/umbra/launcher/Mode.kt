@@ -21,43 +21,61 @@ enum class Mode(val key: String, val label: String, val short: String, val color
                 Tweak.ANIM_OFF to true, Tweak.DND_PRIORITY to true, Tweak.GAME_PERFORMANCE to true)
             GAME_CASUAL -> listOf(Tweak.SAVER_ON to true, Tweak.HZ_60 to true, Tweak.BLOCK_BACKGROUND to true,
                 Tweak.GAME_BATTERY to true, Tweak.DND_PRIORITY to false)
-            WATCH -> listOf(Tweak.DND_PRIORITY to true, Tweak.ROTATE_ON to true, Tweak.HZ_60 to true, Tweak.BLOCK_BACKGROUND to true)
+            WATCH -> listOf(Tweak.DND_PRIORITY to true, Tweak.ROTATE_ON to true, Tweak.BRIGHT_AUTO to true, Tweak.HZ_60 to true, Tweak.BLOCK_BACKGROUND to true)
             STUDY -> listOf(Tweak.PAUSE_DISTRACTING to true, Tweak.DND_PRIORITY to true, Tweak.GRAYSCALE to false)
             TRAVEL -> listOf(Tweak.LOCATION_ON to true, Tweak.SAVER_ON to true)
-            SLEEP -> listOf(Tweak.DND_ALARMS to true, Tweak.WIFI_OFF to true, Tweak.DATA_OFF to true, Tweak.GRAYSCALE to true)
+            SLEEP -> listOf(Tweak.DND_ALARMS to true, Tweak.GRAYSCALE to true, Tweak.DARK to true, Tweak.WIFI_OFF to true, Tweak.DATA_OFF to true)
             SURVIVAL -> listOf(Tweak.ONLY_ESSENTIALS to true, Tweak.SAVER_ON to true, Tweak.HZ_60 to true,
                 Tweak.ANIM_OFF to true, Tweak.KILL_BACKGROUND to true, Tweak.BT_OFF to false)
         }
 
     fun isOn(t: Tweak): Boolean = App.prefs.getBoolean("tw_${key}_${t.name}", tweaks.firstOrNull { it.first == t }?.second ?: false)
-    fun setOn(t: Tweak, on: Boolean) = App.prefs.edit().putBoolean("tw_${key}_${t.name}", on).apply()
+    fun setOn(t: Tweak, on: Boolean) { App.prefs.edit().putBoolean("tw_${key}_${t.name}", on).apply(); Lists.invalidatePaused() }
 
     companion object {
         fun of(key: String?): Mode = entries.firstOrNull { it.key == key } ?: DAILY
     }
 }
 
+/**
+ * How a change happens when Shizuku (Extra power) isn't running:
+ * AUTO = by itself with a normal permission, TAP = one tap on Home's "finish up" row,
+ * LAUNCHER = Umbra's own search handles it, EXTRA = only possible with Extra power.
+ */
+enum class Route { AUTO, TAP, LAUNCHER, EXTRA }
+
 /** One system change a mode can make. Each one remembers how to undo itself (see ModeEngine). */
-enum class Tweak(val label: String, val detail: String) {
-    KILL_BACKGROUND("Stop background apps", "Closes apps waiting in the background, once, to free RAM"),
-    SAVER_ON("Battery saver on", "Android's own battery saver"),
-    SAVER_OFF("Battery saver off", "So the phone can run at full speed"),
-    HZ_MAX("Highest refresh rate", "Smoothest motion, uses more battery"),
-    HZ_60("60 Hz screen", "Saves battery; videos don't need more"),
-    ANIM_OFF("Animations off", "System animations skipped"),
-    DND_PRIORITY("Do Not Disturb", "Favourite contacts and alarms still come through"),
-    DND_ALARMS("Silent except alarms", "Nothing rings or buzzes except alarms"),
-    ROTATE_ON("Auto-rotate on", "Turn the phone for full screen"),
-    GRAYSCALE("Grayscale screen", "Colors off; makes the phone less tempting"),
-    LOCATION_ON("Location on", "For maps and photos"),
-    WIFI_OFF("Wi-Fi off", "Turned back on when the mode ends"),
-    DATA_OFF("Mobile data off", "Turned back on when the mode ends"),
-    BT_OFF("Bluetooth off", "Turned back on when the mode ends"),
-    PAUSE_DISTRACTING("Pause distracting apps", "They turn grey and can't open until the mode ends"),
-    BLOCK_BACKGROUND("Block apps in the background", "Chosen apps can't run unless they're on screen"),
-    ONLY_ESSENTIALS("Pause everything but the basics", "Only calls, messages, maps and apps you allow"),
-    GAME_PERFORMANCE("Android game mode: performance", "Asks Android to favour speed for this game"),
-    GAME_BATTERY("Android game mode: battery", "Asks Android to favour battery for this game"),
+enum class Tweak(val label: String, val detail: String, val route: Route) {
+    KILL_BACKGROUND("Stop background apps", "Closes apps waiting in the background, once, to free RAM", Route.EXTRA),
+    SAVER_ON("Battery saver on", "Android's own battery saver", Route.TAP),
+    SAVER_OFF("Battery saver off", "So the phone can run at full speed", Route.TAP),
+    HZ_MAX("Highest refresh rate", "Smoothest motion, uses more battery", Route.TAP),
+    HZ_60("60 Hz screen", "Saves battery; videos don't need more", Route.TAP),
+    ANIM_OFF("Animations off", "System animations skipped", Route.EXTRA),
+    DND_PRIORITY("Do Not Disturb", "Favourite contacts and alarms still come through", Route.AUTO),
+    DND_ALARMS("Silent except alarms", "Nothing rings or buzzes except alarms", Route.AUTO),
+    ROTATE_ON("Auto-rotate on", "Turn the phone for full screen", Route.AUTO),
+    BRIGHT_AUTO("Auto-brightness on", "The screen follows the light in the room", Route.AUTO),
+    GRAYSCALE("Grayscale screen", "Colors off; makes the phone less tempting", Route.AUTO),
+    DARK("Dark screen", "Dark theme for apps that support it", Route.AUTO),
+    LOCATION_ON("Location on", "For maps and photos", Route.TAP),
+    WIFI_OFF("Wi-Fi off", "Turned back on when the mode ends", Route.TAP),
+    DATA_OFF("Mobile data off", "Turned back on when the mode ends", Route.TAP),
+    BT_OFF("Bluetooth off", "Turned back on when the mode ends", Route.TAP),
+    PAUSE_DISTRACTING("Pause distracting apps", "Greyed out in search until the mode ends", Route.LAUNCHER),
+    BLOCK_BACKGROUND("Block apps in the background", "Chosen apps can't run unless they're on screen", Route.EXTRA),
+    ONLY_ESSENTIALS("Pause everything but the basics", "Only calls, messages, maps and apps you allow", Route.LAUNCHER),
+    GAME_PERFORMANCE("Android game mode: performance", "Asks Android to favour speed for this game", Route.EXTRA),
+    GAME_BATTERY("Android game mode: battery", "Asks Android to favour battery for this game", Route.EXTRA);
+
+    /** Plain words for Mode settings: how this change will happen on this phone right now. */
+    fun howNow(): String = when {
+        Shell.ready -> "Automatic (Extra power)"
+        route == Route.AUTO && (this == GRAYSCALE || this == DARK) && !Access.hasModes -> "Only with Extra power on this Android version"
+        route == Route.AUTO || route == Route.LAUNCHER -> "Automatic"
+        route == Route.TAP -> "One tap"
+        else -> "Only with Extra power"
+    }
 }
 
 /** Why a mode changed. Automatic switches remember where to go back to. */

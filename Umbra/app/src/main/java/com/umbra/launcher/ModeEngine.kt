@@ -1,21 +1,28 @@
 package com.umbra.launcher
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.widget.Toast
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 
 /**
- * Switches modes. Before any change it reads the current value and stores the command that puts it back
- * (the "undo list"). Ending a mode runs that list, so your own settings always come back.
+ * Switches modes. Each change can happen three ways, best first:
+ *  1. Extra power (Shizuku) if it's running: everything automatic.
+ *  2. A normal permission (Do Not Disturb access, Modify system settings): automatic, no Developer options.
+ *  3. A one-tap item on Home ([Todo]) for what Android doesn't let normal apps switch.
+ * Before any automatic change Umbra stores how to put it back (the "undo list"); ending a mode runs that list.
  */
 object ModeEngine {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val prefs get() = App.prefs
-    private var warned = false
 
     val current: Mode get() = Mode.of(prefs.getString("mode", null))
     val reason: Reason get() = runCatching { Reason.valueOf(prefs.getString("reason", null) ?: "MANUAL") }.getOrDefault(Reason.MANUAL)
@@ -23,7 +30,7 @@ object ModeEngine {
 
     fun listen(l: () -> Unit) { listeners.add(l) }
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
-    private fun changed() = main.post { listeners.forEach { it() } }
+    fun changed() = main.post { listeners.forEach { it() } }
 
     fun switchTo(mode: Mode, why: Reason = Reason.MANUAL, gamePkg: String? = null, keepReturn: Boolean = false) {
         val prev = current
@@ -35,17 +42,18 @@ object ModeEngine {
         }
         if (mode == Mode.STUDY && prev != Mode.STUDY) e.remove("timer_end").remove("timer_left")
         e.apply()
+        Lists.invalidatePaused()
         changed()
-        if (mode.tweaks.any { mode.isOn(it.first) } && !Shell.ready && !warned) {
-            warned = true // once per app start is enough
-            main.post { Toast.makeText(App.ctx, "Shizuku is off, so only the look changed. Long-press the circle → Setup.", Toast.LENGTH_LONG).show() }
-        }
         worker.execute {
             restoreAll()
-            if (Shell.ready) applyMode(mode, gamePkg)
+            applyMode(mode, gamePkg)
+            if (why == Reason.SURVIVAL) remindSurvival()
             changed()
         }
     }
+
+    /** Apply the current mode again, e.g. after a permission was just allowed. */
+    fun reapply() = switchTo(current, reason, prefs.getString("game_pkg", null), keepReturn = true)
 
     /** Leave an automatic mode and go back to whatever was on before it. */
     fun endAuto() {
@@ -90,25 +98,115 @@ object ModeEngine {
         main.post { Toast.makeText(App.ctx, "Battery at $level%. Survival mode is on.", Toast.LENGTH_LONG).show() }
     }
 
-    // ---- applying and undoing ----
+    /** Shizuku came back: run any undo commands that had to wait for it (e.g. after a restart mid-mode). */
+    fun retryPending() = worker.execute {
+        val pending = prefs.getString("undo_pending", "").orEmpty().lines().filter { it.isNotBlank() }
+        if (pending.isEmpty() || !Shell.ready) return@execute
+        pending.chunked(25).forEach { Shell.run(it.joinToString(" ; ")) }
+        prefs.edit().remove("undo_pending").commit()
+        changed()
+    }
+
+    // ---- undoing ----
 
     private fun restoreAll() {
-        val undo = prefs.getString("undo", "").orEmpty()
-        if (undo.isBlank()) return
-        if (!Shell.ready) return // keep the list; it runs once Shizuku is back
-        undo.lines().filter { it.isNotBlank() }.reversed().chunked(25).forEach { Shell.run(it.joinToString(" ; ")) }
+        val undo = prefs.getString("undo", "").orEmpty().lines().filter { it.isNotBlank() }.reversed()
+        val shell = ArrayList<String>()
+        for (entry in undo) {
+            if (Access.undo(entry)) continue
+            shell += entry
+        }
+        if (shell.isNotEmpty()) {
+            if (Shell.ready) shell.chunked(25).forEach { Shell.run(it.joinToString(" ; ")) }
+            else {
+                // Keep them; they run as soon as Shizuku is back (see retryPending).
+                val pending = prefs.getString("undo_pending", "").orEmpty()
+                prefs.edit().putString("undo_pending", (pending.lines().filter { it.isNotBlank() } + shell).joinToString("\n")).commit()
+            }
+        }
         prefs.edit().remove("undo").commit()
+        Todo.offerRestore()
     }
 
+    // ---- applying ----
+
     private fun applyMode(mode: Mode, gamePkg: String?) {
+        val on = mode.tweaks.map { it.first }.filter { mode.isOn(it) }
+        if (on.isEmpty()) return
         val undo = ArrayList<String>()
-        for ((t, _) in mode.tweaks) {
-            if (!mode.isOn(t)) continue
-            runCatching { apply(t, gamePkg, undo) }
-            // Save after each tweak, so a crash halfway still knows how to undo what was done.
-            prefs.edit().putString("undo", undo.joinToString("\n")).commit()
+        fun save() = prefs.edit().putString("undo", undo.joinToString("\n")).commit()
+
+        if (Shell.ready) {
+            retryPendingNow()
+            for (t in on) {
+                runCatching { applyShell(t, gamePkg, undo) }
+                save() // after each one, so a crash halfway still knows how to undo what was done
+            }
+            return
         }
+
+        // Normal permissions: silence and screen effects together, as one Android "Mode".
+        val filter = when {
+            Tweak.DND_ALARMS in on -> NotificationManager.INTERRUPTION_FILTER_ALARMS
+            Tweak.DND_PRIORITY in on -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            else -> NotificationManager.INTERRUPTION_FILTER_ALL
+        }
+        val gray = Tweak.GRAYSCALE in on && Access.hasModes
+        val dark = Tweak.DARK in on && Access.hasModes
+        if (filter != NotificationManager.INTERRUPTION_FILTER_ALL || gray || dark) {
+            if (Access.canSilence()) runCatching { Access.zenOn(mode, filter, gray, dark) }
+                .onFailure { android.util.Log.w("Umbra", "silence failed", it) }.getOrNull()?.let { undo += it }
+            else Todo.add("PERM_DND:1")
+        }
+        if (Tweak.ROTATE_ON in on || Tweak.BRIGHT_AUTO in on) {
+            if (Access.canWriteSettings()) {
+                if (Tweak.ROTATE_ON in on) Access.putSystem(Settings.System.ACCELEROMETER_ROTATION, 1)?.let { undo += it }
+                if (Tweak.BRIGHT_AUTO in on) Access.putSystem(Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)?.let { undo += it }
+            } else Todo.add("PERM_WRITE:1")
+        }
+        save()
+
+        // One-tap items for the rest.
+        val items = LinkedHashMap<String, String>()
+        for (t in on) when (t) {
+            Tweak.SAVER_ON -> items["SAVER"] = "SAVER:1"
+            Tweak.SAVER_OFF -> items["SAVER"] = "SAVER:0"
+            Tweak.HZ_MAX -> items["HZ"] = "HZ:max"
+            Tweak.HZ_60 -> items["HZ"] = "HZ:60"
+            Tweak.WIFI_OFF, Tweak.DATA_OFF -> items["NET"] = "NET:0"
+            Tweak.LOCATION_ON -> items["LOC"] = "LOC:1"
+            Tweak.BT_OFF -> items["BT"] = "BT:0"
+            else -> {}
+        }
+        Todo.rememberBefore(items.keys)
+        items.values.forEach { if (!Todo.isDone(it)) Todo.add(it) }
     }
+
+    private fun retryPendingNow() {
+        val pending = prefs.getString("undo_pending", "").orEmpty().lines().filter { it.isNotBlank() }
+        if (pending.isEmpty()) return
+        pending.chunked(25).forEach { Shell.run(it.joinToString(" ; ")) }
+        prefs.edit().remove("undo_pending").commit()
+    }
+
+    /** Survival switched on by itself and battery saver needs a tap: say so in a notification. */
+    private fun remindSurvival() {
+        if (!Todo.open().contains("SAVER:1") || !Access.canNotify()) return
+        val ctx = App.ctx
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("survival", "Low battery", NotificationManager.IMPORTANCE_HIGH))
+        val pi = PendingIntent.getActivity(ctx, 5, Todo.intent("SAVER:1"), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(ctx, "survival")
+            .setSmallIcon(R.drawable.ic_survival)
+            .setContentTitle("Survival mode is on")
+            .setContentText("Tap to turn on battery saver too.")
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(8, n) }
+    }
+
+    // ---- Extra power (Shizuku): everything automatic ----
 
     private fun setting(ns: String, key: String, value: String, undo: MutableList<String>) {
         val old = Shell.getSetting(ns, key)
@@ -137,7 +235,7 @@ object ModeEngine {
         pkgs.forEach { undo += "cmd package unsuspend --user 0 $it" }
     }
 
-    private fun apply(t: Tweak, game: String?, undo: MutableList<String>) {
+    private fun applyShell(t: Tweak, game: String?, undo: MutableList<String>) {
         when (t) {
             Tweak.KILL_BACKGROUND -> Shell.run("am kill-all")
             Tweak.SAVER_ON -> power(true, undo)
@@ -149,9 +247,14 @@ object ModeEngine {
             Tweak.DND_PRIORITY -> dnd("priority", undo)
             Tweak.DND_ALARMS -> dnd("alarms", undo)
             Tweak.ROTATE_ON -> setting("system", "accelerometer_rotation", "1", undo)
+            Tweak.BRIGHT_AUTO -> setting("system", "screen_brightness_mode", "1", undo)
             Tweak.GRAYSCALE -> {
                 setting("secure", "accessibility_display_daltonizer", "0", undo)
                 setting("secure", "accessibility_display_daltonizer_enabled", "1", undo)
+            }
+            Tweak.DARK -> {
+                val was = Shell.run("cmd uimode night").substringAfter(':', "").trim()
+                if (was != "yes") { Shell.run("cmd uimode night yes"); undo += "cmd uimode night ${was.ifEmpty { "no" }}" }
             }
             Tweak.LOCATION_ON -> if (!Shell.run("cmd location is-location-enabled").contains("true")) {
                 Shell.run("cmd location set-location-enabled true")
