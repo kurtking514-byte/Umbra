@@ -35,7 +35,7 @@ import android.window.OnBackInvokedDispatcher
 import kotlin.math.abs
 
 /**
- * Home: time, date, battery and the mode circle. Search and the mode picker are layers inside this same
+ * Home: time, date and the mode circle. Search and the mode picker are layers inside this same
  * screen, so opening them never starts a new window (that's what makes them instant).
  */
 class HomeActivity : Activity() {
@@ -43,8 +43,6 @@ class HomeActivity : Activity() {
     private lateinit var home: LinearLayout
     private lateinit var clock: TextClock
     private lateinit var date: TextClock
-    private lateinit var battery: TextView
-    private lateinit var batteryIcon: BatteryDrawable
     private lateinit var backPill: TextView
     private lateinit var extras: FrameLayout
     private lateinit var todoBox: LinearLayout
@@ -89,7 +87,7 @@ class HomeActivity : Activity() {
     private fun buildHome() {
         home = vbox(Gravity.CENTER_HORIZONTAL).apply { setPadding(dp(24), 0, dp(24), 0) }
 
-        val top = hbox()
+        val top = hbox().apply { minimumHeight = dp(38) }
         backPill = text("", 13f, Ui.TEXT, Ui.MEDIUM).apply {
             background = pill(0xFF161618.toInt(), 100, Ui.LINE)
             setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -97,13 +95,6 @@ class HomeActivity : Activity() {
             pressable { ModeEngine.endAuto() }
         }
         top.addView(backPill)
-        top.addView(View(this), lp(0, 1, 1f))
-        batteryIcon = BatteryDrawable(this)
-        battery = text("", 14f, Ui.DIM).apply {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(batteryIcon, null, null, null)
-            compoundDrawablePadding = dp(6)
-        }
-        top.addView(battery)
         home.addView(top, lp())
 
         home.addView(View(this), lp(1, 0, 0.62f))
@@ -253,16 +244,13 @@ class HomeActivity : Activity() {
         backPill.visibility = if (show) View.VISIBLE else View.GONE
     }
 
-    // ---- battery (listens only while Home is visible) ----
+    // ---- battery level for Survival mode (listens only while Home is visible; Android's status bar shows it) ----
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
             val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
             charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-            battery.text = if (charging) "$level% · charging" else "$level%"
-            batteryIcon.percent = level
-            batteryIcon.charging = charging
             ModeEngine.onBattery(level, charging)
             updateBackPill()
         }

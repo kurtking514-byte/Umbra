@@ -113,37 +113,6 @@ class ModeButton(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() { spin?.cancel(); fade?.cancel(); super.onDetachedFromWindow() }
 }
 
-/** Battery outline with a fill that matches the level. Drawn, not an image. */
-class BatteryDrawable(private val ctx: Context) : Drawable() {
-    var percent = 100; set(v) { field = v; invalidateSelf() }
-    var charging = false; set(v) { field = v; invalidateSelf() }
-    var color = Ui.DIM; set(v) { field = v; line.color = v; fill.color = v; invalidateSelf() }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dpf(1.3f); color = Ui.DIM }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.DIM }
-    private val box = RectF()
-
-    override fun getIntrinsicWidth() = ctx.dp(22)
-    override fun getIntrinsicHeight() = ctx.dp(12)
-
-    override fun draw(c: Canvas) {
-        val b = bounds
-        val sw = line.strokeWidth
-        box.set(b.left + sw, b.top + sw, b.right - ctx.dpf(3), b.bottom - sw)
-        c.drawRoundRect(box, ctx.dpf(2.5f), ctx.dpf(2.5f), line)
-        c.drawRect(b.right - ctx.dpf(2.2f), b.exactCenterY() - ctx.dpf(2), b.right.toFloat(), b.exactCenterY() + ctx.dpf(2), fill)
-        val pad = ctx.dpf(2.2f)
-        val inner = RectF(box.left + pad, box.top + pad, box.right - pad, box.bottom - pad)
-        inner.right = inner.left + inner.width() * (percent.coerceIn(0, 100) / 100f)
-        fill.color = if (percent <= 15 && !charging) Ui.RISKY else color
-        c.drawRoundRect(inner, ctx.dpf(1), ctx.dpf(1), fill)
-        fill.color = color
-    }
-
-    override fun setAlpha(alpha: Int) {}
-    override fun setColorFilter(cf: ColorFilter?) {}
-    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
-}
-
 /** Study focus timer ring: track plus a progress arc, time in the middle. */
 class TimerRing(ctx: Context, private val accent: Int) : View(ctx) {
     var progress = 0f; set(v) { field = v; invalidate() }
