@@ -52,7 +52,7 @@ enum class Tweak(val label: String, val detail: String, val route: Route) {
     HZ_MAX("Highest refresh rate", "Smoothest motion, uses more battery", Route.TAP),
     HZ_60("60 Hz screen", "Saves battery; videos don't need more", Route.TAP),
     ANIM_OFF("Animations off", "System animations skipped", Route.EXTRA),
-    DND_PRIORITY("Do Not Disturb", "Favourite contacts and alarms still come through", Route.AUTO),
+    DND_PRIORITY("Do Not Disturb", "Calls, messages and alarms still come through; other apps go quiet", Route.AUTO),
     DND_ALARMS("Silent except alarms", "Nothing rings or buzzes except alarms", Route.AUTO),
     ROTATE_ON("Auto-rotate on", "Turn the phone for full screen", Route.AUTO),
     BRIGHT_AUTO("Auto-brightness on", "The screen follows the light in the room", Route.AUTO),

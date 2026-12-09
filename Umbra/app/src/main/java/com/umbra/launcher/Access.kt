@@ -93,8 +93,9 @@ object Access {
             b.setZenPolicy(
                 ZenPolicy.Builder()
                     .allowAlarms(true).allowMedia(true)
-                    .allowCalls(ZenPolicy.PEOPLE_TYPE_STARRED).allowRepeatCallers(true)
-                    .allowMessages(ZenPolicy.PEOPLE_TYPE_NONE).allowConversations(ZenPolicy.CONVERSATION_SENDERS_NONE)
+                    // Messages (SMS, Messenger and other chat apps) and calls always come through.
+                    .allowCalls(ZenPolicy.PEOPLE_TYPE_ANYONE).allowRepeatCallers(true)
+                    .allowMessages(ZenPolicy.PEOPLE_TYPE_ANYONE).allowConversations(ZenPolicy.CONVERSATION_SENDERS_ANYONE)
                     .allowReminders(false).allowEvents(false).allowSystem(false)
                     .build(),
             )
