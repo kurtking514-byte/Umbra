@@ -1,0 +1,22 @@
+<resources>
+    <!-- Plain framework theme: no AppCompat or Material library, so less code loads at start. -->
+    <style name="Theme.Umbra" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:colorAccent">#EDEDED</item>
+        <item name="android:textColorPrimary">#EDEDED</item>
+        <item name="android:windowAnimationStyle">@style/UmbraWindowAnim</item>
+    </style>
+    <!-- Home itself: no window animation, wallpaper off (pure black saves OLED power). -->
+    <style name="Theme.Umbra.Home">
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowDisablePreview">false</item>
+    </style>
+    <style name="UmbraWindowAnim" parent="@android:style/Animation.Activity" />
+</resources>

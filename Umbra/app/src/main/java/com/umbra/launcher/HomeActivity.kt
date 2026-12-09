@@ -1,0 +1,677 @@
+package com.umbra.launcher
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.PopupMenu
+import android.widget.TextClock
+import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import kotlin.math.abs
+
+/**
+ * Home: time, date, battery and the mode circle. Search and the mode picker are layers inside this same
+ * screen, so opening them never starts a new window (that's what makes them instant).
+ */
+class HomeActivity : Activity() {
+    private lateinit var root: FrameLayout
+    private lateinit var home: LinearLayout
+    private lateinit var clock: TextClock
+    private lateinit var date: TextClock
+    private lateinit var battery: TextView
+    private lateinit var batteryIcon: BatteryDrawable
+    private lateinit var backPill: TextView
+    private lateinit var extras: FrameLayout
+    private lateinit var circle: ModeButton
+    private lateinit var modeLabel: TextView
+    private lateinit var search: SearchLayer
+    private lateinit var picker: PickerLayer
+    private lateinit var gestures: GestureDetector
+    private var shownMode: Mode? = null
+    private var charging = false
+    private var backCallback: Any? = null
+    private val onModeChange: () -> Unit = { renderMode(animate = true) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        buildHome()
+        search = SearchLayer(this) { closeLayers() }
+        picker = PickerLayer(this, onPick = { m -> closeLayers(); ModeEngine.switchTo(m) }, onClose = { closeLayers() })
+        root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(search.view, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(picker.view, FrameLayout.LayoutParams(MATCH, MATCH))
+        setContentView(root)
+        edgeToEdge(home, extraTop = dp(14), extraBottom = dp(18))
+        edgeToEdge(search.view, extraTop = dp(8), imeAware = true)
+        edgeToEdge(picker.view, extraBottom = dp(12))
+
+        gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                if (abs(vy) < abs(vx) || abs(vy) < dpf(500)) return false
+                if (vy < 0) openSearch() else expandNotifications()
+                return true
+            }
+        })
+
+        renderMode(animate = false)
+        home.rise(distanceDp = 10, durationMs = 380)
+        Apps.loadAsync()
+        if (!App.prefs.getBoolean("setup_seen", false)) startActivity(Intent(this, SetupActivity::class.java))
+    }
+
+    private fun buildHome() {
+        home = vbox(Gravity.CENTER_HORIZONTAL).apply { setPadding(dp(24), 0, dp(24), 0) }
+
+        val top = hbox()
+        backPill = text("", 13f, Ui.TEXT, Ui.MEDIUM).apply {
+            background = pill(0xFF161618.toInt(), 100, Ui.LINE)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            visibility = View.GONE
+            pressable { ModeEngine.endAuto() }
+        }
+        top.addView(backPill)
+        top.addView(View(this), lp(0, 1, 1f))
+        batteryIcon = BatteryDrawable(this)
+        battery = text("", 14f, Ui.DIM).apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(batteryIcon, null, null, null)
+            compoundDrawablePadding = dp(6)
+        }
+        top.addView(battery)
+        home.addView(top, lp())
+
+        home.addView(View(this), lp(1, 0, 0.62f))
+        clock = TextClock(this).apply {
+            format12Hour = "h:mm"; format24Hour = "H:mm"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 92f)
+            typeface = Ui.THIN
+            letterSpacing = -0.03f
+            setTextColor(Ui.TEXT)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+        }
+        home.addView(clock, lp(WRAP, WRAP))
+        date = TextClock(this).apply {
+            format12Hour = "EEEE, d MMMM"; format24Hour = "EEEE, d MMMM"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(Ui.DIM)
+            typeface = Ui.REGULAR
+        }
+        home.addView(date, lp(WRAP, WRAP).margins(t = dp(10)))
+        extras = FrameLayout(this)
+        home.addView(extras, lp().margins(t = dp(32)))
+        home.addView(View(this), lp(1, 0, 1f))
+
+        circle = ModeButton(this)
+        circle.pressable(0.94f, onLong = { openSettings() }) { openPicker() }
+        home.addView(circle, lp(dp(168), dp(168)))
+        modeLabel = text("", 13f, Ui.DIM)
+        home.addView(modeLabel, lp(WRAP, WRAP).margins(t = dp(2)))
+
+        val hint = vbox(Gravity.CENTER_HORIZONTAL).apply {
+            minimumHeight = dp(44)
+            gravity = Gravity.CENTER
+            addView(icon(R.drawable.ic_up, Ui.FAINT, 0).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(12)) })
+            addView(text("Swipe up to search", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = dp(4)))
+            contentDescription = "Search apps"
+            pressable { openSearch() }
+        }
+        home.addView(hint, lp(WRAP, WRAP).margins(t = dp(8)))
+    }
+
+    // ---- mode look ----
+
+    private fun renderMode(animate: Boolean) {
+        val m = ModeEngine.current
+        val label = when {
+            ModeEngine.reason != Reason.MANUAL && m != Mode.DAILY -> "${m.label} · auto"
+            else -> m.label
+        }
+        modeLabel.text = label
+        circle.setMode(m, animate && shownMode != null)
+        val dim = m == Mode.SLEEP || m == Mode.SURVIVAL
+        clock.setTextColor(if (dim) 0xFF8A8A90.toInt() else Ui.TEXT)
+        if (shownMode != m) {
+            shownMode = m
+            extras.removeAllViews()
+            buildExtras(m)?.let { v -> extras.addView(v); if (animate) v.rise(80) }
+        }
+        updateBackPill()
+    }
+
+    private fun buildExtras(m: Mode): View? = when (m) {
+        Mode.STUDY -> StudyTimer(this, m.color).view
+        Mode.TRAVEL -> vbox().apply {
+            val cam = hbox(Gravity.CENTER).apply {
+                background = card(24)
+                minimumHeight = dp(112)
+                addView(icon(R.drawable.ic_camera, m.color, 30))
+                addView(text("Camera", 20f, Ui.TEXT, Ui.LIGHT), lp(WRAP, WRAP).margins(l = dp(14)))
+                pressable(0.97f) { openCamera() }
+            }
+            addView(cam, lp())
+            val row = hbox()
+            row.addView(tile(R.drawable.ic_map, "Maps", m.color) { openMaps() }, lp(0, dp(84), 1f).margins(r = dp(5)))
+            row.addView(tile(R.drawable.ic_translate, "Translate", m.color) { openPackage("com.google.android.apps.translate") }, lp(0, dp(84), 1f).margins(l = dp(5)))
+            addView(row, lp().margins(t = dp(10)))
+        }
+        Mode.SURVIVAL -> hbox().apply {
+            addView(tile(R.drawable.ic_phone, "Phone", m.color) { startSafe(Intent(Intent.ACTION_DIAL)) }, lp(0, dp(92), 1f).margins(r = dp(5)))
+            addView(tile(R.drawable.ic_message, "Messages", m.color) { openMessages() }, lp(0, dp(92), 1f).margins(l = dp(5), r = dp(5)))
+            addView(tile(R.drawable.ic_map, "Maps", m.color) { openMaps() }, lp(0, dp(92), 1f).margins(l = dp(5)))
+        }
+        else -> null
+    }
+
+    private fun tile(iconRes: Int, label: String, tint: Int, onClick: () -> Unit): View = vbox(Gravity.CENTER).apply {
+        background = card(20)
+        addView(icon(iconRes, tint, 24))
+        addView(text(label, 13f, Ui.TEXT), lp(WRAP, WRAP).margins(t = dp(10)))
+        pressable { onClick() }
+    }
+
+    private fun updateBackPill() {
+        val show = ModeEngine.current == Mode.SURVIVAL && ModeEngine.reason == Reason.SURVIVAL && charging
+        backPill.text = "Charging · back to ${ModeEngine.returnTo.label}"
+        backPill.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    // ---- battery (listens only while Home is visible) ----
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
+            charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            battery.text = if (charging) "$level% · charging" else "$level%"
+            batteryIcon.percent = level
+            batteryIcon.charging = charging
+            ModeEngine.onBattery(level, charging)
+            updateBackPill()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ModeEngine.listen(onModeChange)
+        ModeEngine.onHomeShown()
+        renderMode(animate = false)
+        if (!search.isOpen && !picker.isOpen) circle.turn()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        unregisterReceiver(batteryReceiver)
+        ModeEngine.unlisten(onModeChange)
+        search.hideKeyboard()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        closeLayers(animate = false)
+    }
+
+    /** Pressing Home while already home closes whatever is open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        closeLayers()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (!search.isOpen && !picker.isOpen) gestures.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    // ---- layers ----
+
+    private fun openSearch() {
+        if (search.isOpen) return
+        picker.close(false)
+        search.open()
+        watchBack(true)
+    }
+
+    private fun openPicker() {
+        picker.open()
+        watchBack(true)
+    }
+
+    private fun closeLayers(animate: Boolean = true) {
+        search.close(animate)
+        picker.close(animate)
+        watchBack(false)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (search.isOpen || picker.isOpen) closeLayers()
+    }
+
+    /** Android 13+ handles Back with callbacks; listen only while a layer is open. */
+    private fun watchBack(on: Boolean) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val d = onBackInvokedDispatcher
+        (backCallback as? OnBackInvokedCallback)?.let { d.unregisterOnBackInvokedCallback(it) }
+        backCallback = null
+        if (on) {
+            val cb = OnBackInvokedCallback { closeLayers() }
+            d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            backCallback = cb
+        }
+    }
+
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+
+    @SuppressLint("WrongConstant")
+    private fun expandNotifications() {
+        runCatching {
+            val sb = getSystemService("statusbar")
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(sb)
+        }
+    }
+
+    // ---- shortcuts used by mode homes ----
+
+    private fun startSafe(i: Intent): Boolean = try {
+        startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    } catch (_: Exception) { false }
+
+    private fun openCamera() {
+        if (!startSafe(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) startSafe(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+    }
+
+    private fun openMaps() {
+        if (!openPackage("com.google.android.apps.maps", fallbackToStore = false)) startSafe(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")))
+    }
+
+    private fun openMessages() {
+        val i = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING)
+        if (!startSafe(i)) startSafe(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))
+    }
+
+    private fun openPackage(pkg: String, fallbackToStore: Boolean = true): Boolean {
+        val i = packageManager.getLaunchIntentForPackage(pkg)
+        if (i != null) return startSafe(i)
+        if (fallbackToStore) startSafe(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
+        return false
+    }
+}
+
+/** Study home: a focus timer that survives the screen turning off (it stores the end time, not a ticking counter). */
+class StudyTimer(private val a: Activity, accent: Int) {
+    private val ring = TimerRing(a, accent)
+    private val total = App.prefs.getInt("focus_minutes", 25) * 60_000L
+    val view: View
+
+    private val tick = object : Runnable {
+        override fun run() { render(); if (running()) ring.postDelayed(this, 1000) }
+    }
+
+    init {
+        val col = a.vbox(Gravity.CENTER_HORIZONTAL)
+        col.addView(ring, lp(a.dp(196), a.dp(196)))
+        val paused = Lists.study().size
+        col.addView(a.text("$paused apps paused · hold the ring to reset", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = a.dp(10)))
+        ring.pressable(0.97f, onLong = { reset() }) { toggle() }
+        ring.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { tick.run() }
+            override fun onViewDetachedFromWindow(v: View) { ring.removeCallbacks(tick) }
+        })
+        view = col
+        render()
+    }
+
+    private fun running() = App.prefs.getLong("timer_end", 0) > System.currentTimeMillis()
+    private fun left(): Long {
+        val end = App.prefs.getLong("timer_end", 0)
+        return if (end > 0) (end - System.currentTimeMillis()).coerceAtLeast(0) else App.prefs.getLong("timer_left", total)
+    }
+
+    private fun toggle() {
+        val p = App.prefs.edit()
+        if (running()) {
+            p.putLong("timer_left", left()).remove("timer_end").apply()
+            Schedule.timer(a, null)
+        } else {
+            var l = left(); if (l <= 0) l = total
+            val end = System.currentTimeMillis() + l
+            p.putLong("timer_end", end).apply()
+            Schedule.timer(a, end)
+            if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                a.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+            ring.post(tick)
+        }
+        render()
+    }
+
+    private fun reset() {
+        App.prefs.edit().remove("timer_end").putLong("timer_left", total).apply()
+        Schedule.timer(a, null)
+        render()
+    }
+
+    private fun render() {
+        val l = left()
+        val s = (l + 999) / 1000
+        ring.label = "%d:%02d".format(s / 60, s % 60)
+        ring.progress = 1f - l.toFloat() / total
+        ring.sub = when { running() -> "Focusing · tap to pause"; l in 1 until total -> "Paused · tap to go on"; l <= 0 -> "Done · tap for another"; else -> "Tap to start" }
+    }
+}
+
+/** Search layer: keyboard opens at once, results update as you type, Enter opens the top match. */
+class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
+    val view: LinearLayout = a.vbox()
+    private val field = EditText(a)
+    private val heading = a.text("Most used", 13f, Ui.DIM)
+    private val topRow = a.hbox()
+    private val results = a.vbox()
+    private val empty = a.text("No app called that. Check the spelling.", 14f, Ui.DIM)
+    private val rows = ArrayList<Pair<LinearLayout, ImageView>>()
+    private var shown: List<AppEntry> = emptyList()
+    var isOpen = false; private set
+    private val iconPx = a.dp(36)
+
+    init {
+        view.setBackgroundColor(Ui.BG)
+        view.visibility = View.GONE
+        view.isClickable = true // swallow touches so Home below doesn't get them
+
+        val bar = a.hbox().apply { setPadding(a.dp(8), 0, a.dp(16), 0) }
+        bar.addView(a.icon(R.drawable.ic_back, Ui.TEXT, 22).apply {
+            layoutParams = LinearLayout.LayoutParams(a.dp(44), a.dp(44))
+            setPadding(a.dp(11), a.dp(11), a.dp(11), a.dp(11))
+            contentDescription = "Back to home"
+            pressable { onClose() }
+        })
+        val box = a.hbox().apply { background = a.card(26); setPadding(a.dp(18), 0, a.dp(14), 0) }
+        box.addView(a.icon(R.drawable.ic_search, Ui.DIM, 18))
+        field.apply {
+            hint = "Search apps"
+            setHintTextColor(0xFF85858C.toInt())
+            setTextColor(Ui.TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Ui.REGULAR
+            background = null
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_FILTER or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setPadding(a.dp(10), 0, 0, 0)
+            setOnEditorActionListener { _, action, ev ->
+                if (action == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { shown.firstOrNull()?.let { launch(it) }; true } else false
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, af: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) = update()
+            })
+        }
+        box.addView(field, lp(0, a.dp(52), 1f))
+        bar.addView(box, lp(0, a.dp(52), 1f).margins(l = a.dp(4)))
+        view.addView(bar, lp())
+
+        view.addView(heading, lp().margins(l = a.dp(24), t = a.dp(20), b = a.dp(10)))
+        view.addView(topRow, lp().margins(l = a.dp(12), r = a.dp(12)))
+        results.background = a.card(20)
+        results.clipToOutline = true
+        view.addView(results, lp().margins(l = a.dp(16), r = a.dp(16)))
+        repeat(8) {
+            val r = a.hbox().apply { setPadding(a.dp(16), 0, a.dp(16), 0); minimumHeight = a.dp(58) }
+            val ic = ImageView(a)
+            r.addView(ic, LinearLayout.LayoutParams(iconPx, iconPx))
+            r.addView(a.text("", 16f), lp(0, WRAP, 1f).margins(l = a.dp(14)))
+            results.addView(r, lp())
+            rows += r to ic
+        }
+        empty.setPadding(a.dp(18), a.dp(18), a.dp(18), a.dp(18))
+        results.addView(empty, lp())
+    }
+
+    fun open() {
+        isOpen = true
+        field.setText("")
+        update()
+        view.visibility = View.VISIBLE
+        view.alpha = 0f
+        view.translationY = a.dpf(24)
+        view.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Ui.EASE).start()
+        field.requestFocus()
+        showKeyboard()
+    }
+
+    fun close(animate: Boolean = true) {
+        if (!isOpen) return
+        isOpen = false
+        hideKeyboard()
+        if (!animate) { view.visibility = View.GONE; return }
+        view.animate().alpha(0f).translationY(a.dpf(16)).setDuration(160).withEndAction { view.visibility = View.GONE }.start()
+    }
+
+    /** Ask twice: right away and on the next frame, because the field must be focused and on screen first. */
+    private fun showKeyboard() {
+        val imm = a.getSystemService(InputMethodManager::class.java)
+        val ask = {
+            field.requestFocus()
+            if (Build.VERSION.SDK_INT >= 30) field.windowInsetsController?.show(WindowInsets.Type.ime())
+            imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        }
+        ask()
+        field.post { ask() }
+    }
+
+    fun hideKeyboard() {
+        a.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+    }
+
+    private fun update() {
+        val q = field.text.toString()
+        if (q.isBlank()) {
+            heading.text = "Most used"
+            results.visibility = View.GONE
+            topRow.visibility = View.VISIBLE
+            buildTop()
+            shown = emptyList()
+            return
+        }
+        heading.text = "Results"
+        topRow.visibility = View.GONE
+        results.visibility = View.VISIBLE
+        shown = Apps.search(q)
+        rows.forEachIndexed { i, (row, ic) ->
+            val e = shown.getOrNull(i)
+            row.visibility = if (e == null) View.GONE else View.VISIBLE
+            if (e != null) {
+                (row.getChildAt(1) as TextView).text = e.label
+                Apps.bindIcon(ic, e, iconPx)
+                row.pressable(0.98f, onLong = { menu(row, e) }) { launch(e) }
+            }
+        }
+        empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun buildTop() {
+        topRow.removeAllViews()
+        val size = a.dp(40)
+        for (e in Apps.top(4)) {
+            val t = a.vbox(Gravity.CENTER).apply { background = a.card(20) }
+            val ic = ImageView(a)
+            t.addView(ic, LinearLayout.LayoutParams(size, size))
+            Apps.bindIcon(ic, e, size)
+            t.addView(a.text(e.label, 12f, 0xFFC9C9CE.toInt()).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(a.dp(6), 0, a.dp(6), 0) },
+                lp(WRAP, WRAP).margins(t = a.dp(8)))
+            t.pressable(onLong = { menu(t, e) }) { launch(e) }
+            topRow.addView(t, lp(0, a.dp(92), 1f).margins(l = a.dp(4), r = a.dp(4)))
+        }
+        if (Apps.list.isEmpty()) Apps.loadAsync { if (isOpen && field.text.isBlank()) buildTop() }
+    }
+
+    private fun launch(e: AppEntry) {
+        Apps.launch(a, e)
+        hideKeyboard()
+    }
+
+    private fun menu(anchor: View, e: AppEntry) {
+        PopupMenu(a, anchor).apply {
+            menu.add(0, 1, 0, "App info")
+            menu.add(0, 2, 1, if (e.isGame) "Don't treat as a game" else "Treat as a game (auto Game mode)")
+            menu.add(0, 3, 2, "Uninstall")
+            setOnMenuItemClickListener {
+                when (it.itemId) {
+                    1 -> Apps.openInfo(a, e)
+                    2 -> Lists.setGame(e.pkg, !e.isGame)
+                    3 -> Apps.uninstall(a, e)
+                }
+                true
+            }
+            show()
+        }
+    }
+}
+
+/** Mode picker: a sheet with a bento grid. Game opens a second step (Performance or Casual) before anything changes. */
+class PickerLayer(private val a: Activity, private val onPick: (Mode) -> Unit, private val onClose: () -> Unit) {
+    val view = FrameLayout(a)
+    private val scrim = View(a)
+    private val sheet = a.vbox()
+    private val grid = a.vbox()
+    private val gamePanel = a.vbox()
+    var isOpen = false; private set
+
+    init {
+        view.visibility = View.GONE
+        scrim.setBackgroundColor(0xCC000000.toInt())
+        scrim.setOnClickListener { onClose() }
+        view.addView(scrim, FrameLayout.LayoutParams(MATCH, MATCH))
+        sheet.background = a.card(30, top = 0xFF161618.toInt(), bottom = 0xFF0C0C0D.toInt())
+        sheet.setPadding(a.dp(16), a.dp(20), a.dp(16), a.dp(16))
+        sheet.isClickable = true
+        view.addView(sheet, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(a.dp(10), 0, a.dp(10), 0) })
+        sheet.addView(grid, lp())
+        sheet.addView(gamePanel, lp())
+    }
+
+    fun open() {
+        isOpen = true
+        buildGrid()
+        grid.visibility = View.VISIBLE
+        gamePanel.visibility = View.GONE
+        view.visibility = View.VISIBLE
+        scrim.alpha = 0f
+        scrim.animate().alpha(1f).setDuration(220).start()
+        sheet.alpha = 0f
+        sheet.translationY = a.dpf(60)
+        sheet.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(Ui.EASE).start()
+    }
+
+    fun close(animate: Boolean = true) {
+        if (!isOpen) return
+        isOpen = false
+        if (!animate) { view.visibility = View.GONE; return }
+        scrim.animate().alpha(0f).setDuration(180).start()
+        sheet.animate().alpha(0f).translationY(a.dpf(40)).setDuration(180).withEndAction { view.visibility = View.GONE }.start()
+    }
+
+    private fun header(title: String, sub: String, onBack: (() -> Unit)?): View = a.hbox().apply {
+        if (onBack != null) addView(a.icon(R.drawable.ic_back, Ui.TEXT, 22).apply {
+            layoutParams = LinearLayout.LayoutParams(a.dp(40), a.dp(40)).margins(r = a.dp(4))
+            setPadding(a.dp(9), a.dp(9), a.dp(9), a.dp(9))
+            contentDescription = "Back to modes"
+            pressable { showGrid() }
+        })
+        val col = a.vbox()
+        col.addView(a.text(title, 22f, Ui.TEXT, Ui.LIGHT))
+        col.addView(a.text(sub, 12f, Ui.FAINT), lp().margins(t = a.dp(4)))
+        addView(col, lp(0, WRAP, 1f))
+        setPadding(a.dp(6), 0, 0, a.dp(14))
+    }
+
+    private fun buildGrid() {
+        grid.removeAllViews()
+        grid.addView(header("Modes", "Hold the circle for settings", null))
+        val cur = ModeEngine.current
+        grid.addView(modeTile(Mode.DAILY, cur == Mode.DAILY, wide = true) { onPick(Mode.DAILY) }, lp().margins(b = a.dp(8)))
+        val pairs = listOf(Mode.GAME_PERF to Mode.WATCH, Mode.STUDY to Mode.TRAVEL, Mode.SLEEP to Mode.SURVIVAL)
+        for ((l, r) in pairs) {
+            val row = a.hbox()
+            row.addView(modeTile(l, if (l.isGame) cur.isGame else cur == l, gameTile = l.isGame) { if (l.isGame) showGame() else onPick(l) },
+                lp(0, a.dp(104), 1f).margins(r = a.dp(4)))
+            row.addView(modeTile(r, cur == r) { onPick(r) }, lp(0, a.dp(104), 1f).margins(l = a.dp(4)))
+            grid.addView(row, lp().margins(b = a.dp(8)))
+        }
+        grid.getChildAt(1).rise(0, 10, 300)
+        for (i in 2 until grid.childCount) grid.getChildAt(i).rise(30L * i, 10, 300)
+    }
+
+    private fun modeTile(m: Mode, active: Boolean, wide: Boolean = false, gameTile: Boolean = false, onClick: () -> Unit): View {
+        val t = if (wide) a.hbox() else a.vbox()
+        t.background = a.card(22, border = if (active) withAlpha(m.color, 0x99) else Ui.LINE)
+        t.setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
+        if (!wide) t.gravity = Gravity.BOTTOM
+        t.addView(a.icon(m.icon, m.color, 22))
+        val texts = a.vbox()
+        texts.addView(a.text(if (gameTile) "Game" else m.label, 16f, Ui.TEXT))
+        texts.addView(a.text(if (gameTile) "Performance or casual" else m.blurb, 12f, Ui.DIM).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
+            lp().margins(t = a.dp(3)))
+        if (wide) t.addView(texts, lp(0, WRAP, 1f).margins(l = a.dp(14)))
+        else { t.addView(View(a), lp(1, 0, 1f)); t.addView(texts, lp()) }
+        if (wide && active) t.addView(a.text("On", 12f, m.color, Ui.MEDIUM))
+        t.pressable { onClick() }
+        t.contentDescription = if (gameTile) "Game mode, choose performance or casual" else "${m.label} mode${if (active) ", on now" else ""}"
+        return t
+    }
+
+    private fun showGrid() {
+        gamePanel.visibility = View.GONE
+        grid.visibility = View.VISIBLE
+        grid.rise(0, 8, 260)
+    }
+
+    private fun showGame() {
+        gamePanel.removeAllViews()
+        gamePanel.addView(header("Game", "Pick how this session should run", onBack = {}))
+        for (m in listOf(Mode.GAME_PERF, Mode.GAME_CASUAL)) {
+            val c = a.vbox().apply {
+                background = a.card(22, border = if (ModeEngine.current == m) withAlpha(m.color, 0x99) else Ui.LINE)
+                setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16))
+                val top = a.hbox()
+                top.addView(a.icon(m.icon, m.color, 22))
+                top.addView(a.text(m.short, 18f, Ui.TEXT), lp(0, WRAP, 1f).margins(l = a.dp(12)))
+                addView(top)
+                addView(a.text(m.blurb, 13f, Ui.DIM), lp().margins(t = a.dp(6)))
+                val on = m.tweaks.filter { m.isOn(it.first) }.joinToString(" · ") { it.first.label }
+                addView(a.text(on, 12f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = a.dp(10)))
+                pressable(0.97f) { onPick(m) }
+            }
+            gamePanel.addView(c, lp().margins(b = a.dp(8)))
+        }
+        grid.visibility = View.GONE
+        gamePanel.visibility = View.VISIBLE
+        for (i in 0 until gamePanel.childCount) gamePanel.getChildAt(i).rise(40L * i, 12, 320)
+    }
+}

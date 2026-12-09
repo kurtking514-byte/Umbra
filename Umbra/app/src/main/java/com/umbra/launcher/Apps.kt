@@ -1,0 +1,240 @@
+package com.umbra.launcher
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.Settings
+import android.provider.Telephony
+import android.telecom.TelecomManager
+import android.util.LruCache
+import android.widget.ImageView
+import java.text.Normalizer
+import java.util.concurrent.Executors
+
+class AppEntry(
+    val label: String,
+    val pkg: String,
+    val cls: String,
+    val user: UserHandle,
+    val system: Boolean,
+    val categoryGame: Boolean,
+) {
+    val key = "$pkg/$cls"
+    val norm = Apps.normalize(label)
+    val words = norm.split(' ', '-', '.', '_').filter { it.isNotEmpty() }
+    val initials = words.joinToString("") { it.take(1) }
+    val isGame: Boolean get() = Lists.isGame(this)
+}
+
+/**
+ * The installed-app list. Loaded once in the background, refreshed when apps are added or removed.
+ * Icons load only for rows on screen and are kept as small bitmaps in a tiny cache.
+ */
+object Apps {
+    @Volatile var list: List<AppEntry> = emptyList(); private set
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val iconCache = LruCache<String, Bitmap>(48)
+    private val counts get() = App.ctx.getSharedPreferences("counts", Context.MODE_PRIVATE)
+    private val la get() = App.ctx.getSystemService(LauncherApps::class.java)
+    private var watching = false
+
+    fun normalize(s: String): String =
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+
+    fun loadAsync(done: (() -> Unit)? = null) = io.execute { loadNow(); if (done != null) main.post(done) }
+
+    fun ensureLoaded() { if (list.isEmpty()) loadNow() }
+
+    @Synchronized
+    private fun loadNow() {
+        val out = ArrayList<AppEntry>()
+        val self = App.ctx.packageName
+        for (user in la.profiles) {
+            for (info in la.getActivityList(null, user)) {
+                val ai = info.applicationInfo
+                if (ai.packageName == self) continue
+                out += AppEntry(
+                    info.label.toString(), ai.packageName, info.componentName.className, user,
+                    ai.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                    ai.category == ApplicationInfo.CATEGORY_GAME,
+                )
+            }
+        }
+        out.sortBy { it.norm }
+        list = out
+        if (!watching) {
+            watching = true
+            main.post {
+                la.registerCallback(object : LauncherApps.Callback() {
+                    override fun onPackageRemoved(p: String, u: UserHandle) = refresh(p)
+                    override fun onPackageAdded(p: String, u: UserHandle) = refresh(p)
+                    override fun onPackageChanged(p: String, u: UserHandle) = refresh(p)
+                    override fun onPackagesAvailable(p: Array<String>, u: UserHandle, r: Boolean) = refresh(null)
+                    override fun onPackagesUnavailable(p: Array<String>, u: UserHandle, r: Boolean) = refresh(null)
+                })
+            }
+        }
+    }
+
+    private fun refresh(pkg: String?) {
+        if (pkg != null) iconCache.snapshot().keys.filter { it.startsWith("$pkg/") }.forEach { iconCache.remove(it) }
+        loadAsync()
+    }
+
+    fun count(e: AppEntry): Int = counts.getInt(e.key, 0)
+
+    /** Most-used apps, for the row shown before typing. */
+    fun top(n: Int): List<AppEntry> {
+        val l = list
+        val used = l.filter { count(it) > 0 }.sortedByDescending { count(it) }
+        // Before anything has been used, start with your own apps, then the phone's built-in ones.
+        return (used + l.filter { !it.system } + l).distinctBy { it.pkg }.take(n)
+    }
+
+    /**
+     * Ranks matches: name starts with the text, then a word starts with it, then initials
+     * ("gm" finds Google Maps), then anywhere in the name. Often-used apps get a small boost.
+     */
+    fun search(query: String, limit: Int = 8): List<AppEntry> {
+        val q = normalize(query.trim())
+        if (q.isEmpty()) return emptyList()
+        val scored = ArrayList<Pair<AppEntry, Int>>()
+        for (e in list) {
+            val base = when {
+                e.norm.startsWith(q) -> 1000
+                e.words.any { it.startsWith(q) } -> 800
+                q.length >= 2 && e.initials.startsWith(q) -> 600
+                e.norm.contains(q) -> 400
+                e.pkg.contains(q) && q.length >= 3 -> 100
+                else -> continue
+            }
+            scored += e to (base + minOf(count(e), 150))
+        }
+        return scored.sortedWith(compareByDescending<Pair<AppEntry, Int>> { it.second }.thenBy { it.first.norm })
+            .take(limit).map { it.first }
+    }
+
+    fun launch(ctx: Context, e: AppEntry, bounds: Rect? = null) {
+        counts.edit().putInt(e.key, count(e) + 1).apply()
+        if (e.isGame) ModeEngine.onGameLaunch(e.pkg)
+        try {
+            la.startMainActivity(android.content.ComponentName(e.pkg, e.cls), e.user, bounds, null)
+        } catch (_: Exception) {
+            ctx.packageManager.getLaunchIntentForPackage(e.pkg)?.let { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
+
+    fun openInfo(ctx: Context, e: AppEntry) {
+        la.startAppDetailsActivity(android.content.ComponentName(e.pkg, e.cls), e.user, null, null)
+    }
+
+    fun uninstall(ctx: Context, e: AppEntry) {
+        ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${e.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Puts the app icon into [view], loading it off the main thread the first time. */
+    fun bindIcon(view: ImageView, e: AppEntry, sizePx: Int) {
+        view.tag = e.key
+        val hit = iconCache.get(e.key)
+        if (hit != null) { view.setImageBitmap(hit); return }
+        view.setImageDrawable(null)
+        io.execute {
+            val bmp = runCatching {
+                val info = la.resolveActivity(Intent(Intent.ACTION_MAIN).setClassName(e.pkg, e.cls), e.user)
+                toBitmap(info.getBadgedIcon(0), sizePx)
+            }.getOrNull() ?: return@execute
+            iconCache.put(e.key, bmp)
+            main.post { if (view.tag == e.key) view.setImageBitmap(bmp) }
+        }
+    }
+
+    private fun toBitmap(d: Drawable, size: Int): Bitmap {
+        if (d is BitmapDrawable && d.bitmap.width == size) return d.bitmap
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        d.setBounds(0, 0, size, size)
+        d.draw(c)
+        return b
+    }
+}
+
+/** App lists that modes use. Each can be edited in Mode settings; these are the starting picks. */
+object Lists {
+    /** Social and video apps most people find distracting. Only ones you have installed are used. */
+    val DISTRACTING = setOf(
+        "com.instagram.android", "com.instagram.lite", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+        "com.zhiliaoapp.musically.go", "com.facebook.katana", "com.facebook.lite", "com.twitter.android",
+        "com.snapchat.android", "com.reddit.frontpage", "com.google.android.youtube", "com.netflix.mediaclient",
+        "com.pinterest", "com.tumblr", "tv.twitch.android.app", "com.discord", "com.google.android.apps.youtube.music",
+        "com.spotify.music", "com.amazon.avod.thirdpartyclient", "com.disney.disneyplus", "com.threads.android",
+        "com.instagram.barcelona", "com.vkontakte.android", "com.linkedin.android", "com.bereal.ft",
+    )
+
+    private val p get() = App.prefs
+    private fun installed(): Set<String> { Apps.ensureLoaded(); return Apps.list.map { it.pkg }.toSet() }
+
+    fun get(key: String, default: () -> Set<String>): Set<String> = p.getStringSet(key, null) ?: default()
+    fun set(key: String, v: Set<String>) = p.edit().putStringSet(key, HashSet(v)).apply()
+
+    fun isGame(e: AppEntry): Boolean {
+        val added = p.getStringSet("games_added", emptySet())!!
+        val removed = p.getStringSet("games_removed", emptySet())!!
+        return e.pkg in added || (e.categoryGame && e.pkg !in removed)
+    }
+
+    fun setGame(pkg: String, game: Boolean) {
+        val added = HashSet(p.getStringSet("games_added", emptySet())!!)
+        val removed = HashSet(p.getStringSet("games_removed", emptySet())!!)
+        if (game) { added += pkg; removed -= pkg } else { added -= pkg; removed += pkg }
+        p.edit().putStringSet("games_added", added).putStringSet("games_removed", removed).apply()
+    }
+
+    fun studyDefault(): Set<String> {
+        Apps.ensureLoaded()
+        return DISTRACTING.intersect(installed()) + Apps.list.filter { it.isGame }.map { it.pkg }
+    }
+
+    fun study(): Set<String> = get(KEY_STUDY) { studyDefault() }
+    fun backgroundBlock(): Set<String> = get(KEY_BG_MODE) { DISTRACTING.intersect(installed()) }
+    fun survivalAllow(): Set<String> = get(KEY_SURVIVAL_ALLOW) { emptySet() }
+
+    /** Apps that must keep working in Survival, whatever the user picked. */
+    fun essentials(): Set<String> {
+        val ctx = App.ctx
+        val s = HashSet<String>()
+        s += ctx.packageName
+        s += Shell.SHIZUKU_PKG
+        s += "com.google.android.apps.maps"
+        runCatching { ctx.getSystemService(TelecomManager::class.java).defaultDialerPackage?.let { s += it } }
+        runCatching { Telephony.Sms.getDefaultSmsPackage(ctx)?.let { s += it } }
+        runCatching {
+            Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                ?.substringBefore('/')?.let { s += it }
+        }
+        return s
+    }
+
+    /** Survival pauses every app you installed except the basics and your allowed list. System apps are left alone. */
+    fun survivalTargets(): Set<String> {
+        Apps.ensureLoaded()
+        val keep = essentials() + survivalAllow()
+        return Apps.list.filter { !it.system && it.pkg !in keep }.map { it.pkg }.toSet()
+    }
+
+    const val KEY_STUDY = "list_study"
+    const val KEY_BG_MODE = "list_bg_mode"
+    const val KEY_SURVIVAL_ALLOW = "list_survival_allow"
+    const val KEY_BG_ALWAYS = "list_bg_always"
+    const val KEY_FREEZE = "list_freeze"
+}
