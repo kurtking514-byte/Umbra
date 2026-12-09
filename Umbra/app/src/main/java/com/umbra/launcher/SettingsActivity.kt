@@ -118,7 +118,7 @@ class SettingsActivity : Activity() {
 
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.4", "A light home screen with modes. No Developer options needed."))
+        g4.addView(c.row("Umbra 0.5", "A light home screen with modes. No Developer options needed."))
     }
 
     @Deprecated("Deprecated in Java")

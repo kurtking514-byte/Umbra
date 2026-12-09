@@ -41,7 +41,7 @@ import kotlin.math.abs
 class HomeActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var home: LinearLayout
-    private lateinit var clock: TextClock
+    private lateinit var clock: EclipseClock
     private lateinit var date: TextClock
     private lateinit var backPill: TextView
     private lateinit var extras: FrameLayout
@@ -117,26 +117,20 @@ class HomeActivity : Activity() {
         top.addView(backPill)
         home.addView(top, lp())
 
-        home.addView(View(this), lp(1, 0, 0.62f))
-        clock = TextClock(this).apply {
-            format12Hour = "h:mm"; format24Hour = "H:mm"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 92f)
-            typeface = Ui.THIN
-            letterSpacing = -0.03f
-            setTextColor(Ui.TEXT)
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-        }
-        home.addView(clock, lp(WRAP, WRAP))
+        home.addView(View(this), lp(1, 0, 0.42f))
+        clock = EclipseClock(this)
+        home.addView(clock, lp(dp(292), dp(292)))
         date = TextClock(this).apply {
-            format12Hour = "EEEE, d MMMM"; format24Hour = "EEEE, d MMMM"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            format12Hour = "EEE · d MMM"; format24Hour = "EEE · d MMM"
+            isAllCaps = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            letterSpacing = 0.22f
             setTextColor(Ui.DIM)
-            typeface = Ui.REGULAR
+            typeface = Ui.MEDIUM
         }
-        home.addView(date, lp(WRAP, WRAP).margins(t = dp(10)))
+        home.addView(date, lp(WRAP, WRAP).margins(t = -dp(16)))
         extras = FrameLayout(this)
-        home.addView(extras, lp().margins(t = dp(32)))
+        home.addView(extras, lp().margins(t = dp(24)))
         home.addView(View(this), lp(1, 0, 1f))
 
         todoBox = vbox(Gravity.CENTER_HORIZONTAL)
@@ -171,11 +165,12 @@ class HomeActivity : Activity() {
         modeLabel.text = label
         circle.setMode(m, animate && shownMode != null)
         val dim = m == Mode.SLEEP || m == Mode.SURVIVAL
-        clock.setTextColor(if (dim) 0xFF8A8A90.toInt() else Ui.TEXT)
+        clock.setMode(m.color, dim, animate && shownMode != null)
         if (shownMode != m) {
             shownMode = m
             extras.removeAllViews()
             buildExtras(m)?.let { v -> extras.addView(v); if (animate) v.rise(80) }
+            clock.setCompact(extras.childCount > 0)
         }
         updateBackPill()
         renderTodos()
