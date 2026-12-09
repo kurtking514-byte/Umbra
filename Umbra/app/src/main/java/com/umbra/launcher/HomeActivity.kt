@@ -41,8 +41,7 @@ import kotlin.math.abs
 class HomeActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var home: LinearLayout
-    private lateinit var clock: EclipseClock
-    private lateinit var date: TextClock
+    private lateinit var clock: SplitClock
     private lateinit var backPill: TextView
     private lateinit var extras: FrameLayout
     private lateinit var todoBox: LinearLayout
@@ -117,18 +116,9 @@ class HomeActivity : Activity() {
         top.addView(backPill)
         home.addView(top, lp())
 
-        home.addView(View(this), lp(1, 0, 0.42f))
-        clock = EclipseClock(this)
-        home.addView(clock, lp(dp(292), dp(292)))
-        date = TextClock(this).apply {
-            format12Hour = "EEE · d MMM"; format24Hour = "EEE · d MMM"
-            isAllCaps = true
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            letterSpacing = 0.22f
-            setTextColor(Ui.DIM)
-            typeface = Ui.MEDIUM
-        }
-        home.addView(date, lp(WRAP, WRAP).margins(t = -dp(16)))
+        home.addView(View(this), lp(1, 0, 0.5f))
+        clock = SplitClock(this)
+        home.addView(clock, lp().margins(l = dp(8)))
         extras = FrameLayout(this)
         home.addView(extras, lp().margins(t = dp(24)))
         home.addView(View(this), lp(1, 0, 1f))
