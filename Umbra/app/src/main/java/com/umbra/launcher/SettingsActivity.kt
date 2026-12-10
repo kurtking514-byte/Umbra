@@ -90,6 +90,12 @@ class SettingsActivity : Activity() {
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         if (poster) {
             gl.addView(c.divider())
+            gl.addView(c.row("Halo", null))
+            val halo = listOf("strong", "soft", "off").indexOf(App.prefs.getString("halo", "strong")).coerceAtLeast(0)
+            gl.addView(c.segmented(listOf("Strong", "Soft", "Off"), halo) {
+                App.prefs.edit().putString("halo", listOf("strong", "soft", "off")[it]).apply()
+            }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
+            gl.addView(c.divider())
             gl.addView(c.row("App time on Home", null,
                 c.toggle(AppTime.enabled(), Ui.TEXT) { App.prefs.edit().putBoolean("apptime_on", it).apply() }))
         }

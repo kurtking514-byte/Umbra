@@ -54,7 +54,7 @@ class HomeActivity : Activity() {
     // Poster look
     private var poster = true
     private var look = ""
-    private var glow: View? = null
+    private var glow: HaloView? = null
     private var bigTime: TextClock? = null
     private var line: View? = null
     private var lineColor = Ui.TEXT
@@ -84,7 +84,7 @@ class HomeActivity : Activity() {
         pinned = PinnedLayer(this) { closeLayers() }
         bubbles = BubbleLayer(this, onPick = { m -> pickedMode = m; ModeEngine.switchTo(m) }, onDone = { watchBack(false) })
         glow?.let { g ->
-            root.addView(g, FrameLayout.LayoutParams(GLOW_W(), dp(640), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = -dp(56) })
+            root.addView(g, FrameLayout.LayoutParams(MATCH, MATCH))
         }
         root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(pinned.view, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -168,9 +168,8 @@ class HomeActivity : Activity() {
     }
 
     /** What the Home look depends on: if it changes in Settings, Home rebuilds itself. */
-    private fun lookKey() = App.prefs.getString("home_style", "poster") + "/" + AppTime.enabled()
+    private fun lookKey() = App.prefs.getString("home_style", "poster") + "/" + AppTime.enabled() + "/" + App.prefs.getString("halo", "strong")
 
-    private fun GLOW_W() = (resources.displayMetrics.widthPixels * 1.6f).toInt()
 
     /**
      * Poster look: day and date at the top, the app-time circle (or the mode's own panel), then at the bottom
@@ -224,22 +223,18 @@ class HomeActivity : Activity() {
             pressable { openSearch() }
         }
         home.addView(hint, lp().margins(t = dp(10)))
-        glow = View(this)
+        glow = HaloView(this)
     }
 
-    /** Soft light in the mode's color behind the time. A painted gradient (no blur); it drifts in once, then sits still. */
+    /** The halo in the mode's colours (Settings → Look → Halo). It drifts in once, then sits still. */
     private fun paintGlow(m: Mode, animate: Boolean) {
         val g = glow ?: return
-        val strength = when (m) { Mode.SURVIVAL -> 0; Mode.DAILY -> 0x1C; Mode.SLEEP -> 0x26; else -> 0x48 }
-        g.background = if (strength == 0) null else android.graphics.drawable.GradientDrawable().apply {
-            gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
-            setGradientCenter(0.5f, 0.5f)
-            gradientRadius = dpf(320)
-            setColors(intArrayOf(withAlpha(m.color, strength), withAlpha(m.color, strength / 3), 0), floatArrayOf(0f, 0.45f, 1f))
-        }
+        g.set(m, App.prefs.getString("halo", "strong") ?: "strong")
         if (!animate) return
+        g.setLayerType(View.LAYER_TYPE_HARDWARE, null) // drawn once, then only moved while it drifts
         g.alpha = 0f; g.translationX = -dpf(30); g.translationY = dpf(40); g.scaleX = 0.85f; g.scaleY = 0.85f
-        g.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(2600).setInterpolator(Ui.EASE).start()
+        g.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(2600).setInterpolator(Ui.EASE)
+            .withEndAction { g.setLayerType(View.LAYER_TYPE_NONE, null) }.start()
     }
 
     private fun paintLine(c: Int, animate: Boolean) {
