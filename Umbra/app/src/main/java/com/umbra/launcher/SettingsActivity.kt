@@ -118,7 +118,7 @@ class SettingsActivity : Activity() {
 
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.5", "A light home screen with modes. No Developer options needed."))
+        g4.addView(c.row("Umbra 0.6", "A light home screen with modes. No Developer options needed."))
     }
 
     @Deprecated("Deprecated in Java")
@@ -204,7 +204,7 @@ class SetupActivity : Activity() {
         }
 
         val tip = c.vbox().apply {
-            background = c.card(18, border = 0x664A3A10, top = 0x0DF5C044, bottom = 0x0DF5C044)
+            background = c.card(18, border = 0x664A3A10, top = 0x0DD9B060, bottom = 0x0DD9B060)
             setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
             addView(c.text("Realme tip: in Umbra's battery settings choose \"Allow background activity\", or Realme may stop the sleep schedule.", 13f, Mode.SURVIVAL.color)
                 .apply { setLineSpacing(0f, 1.35f) })
@@ -272,7 +272,7 @@ class ExtraPowerActivity : Activity() {
         val allowed = st == Shell.State.READY
 
         val warn = c.vbox().apply {
-            background = c.card(18, border = 0x664A3A10, top = 0x0DF5C044, bottom = 0x0DF5C044)
+            background = c.card(18, border = 0x664A3A10, top = 0x0DD9B060, bottom = 0x0DD9B060)
             setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
             addView(c.text("Shizuku needs Developer options on. Some banking and e-wallet apps (like GCash) refuse to open while they're on. " +
                 "Without Extra power, Umbra still works: some changes become one tap instead.", 13f, Mode.SURVIVAL.color)
