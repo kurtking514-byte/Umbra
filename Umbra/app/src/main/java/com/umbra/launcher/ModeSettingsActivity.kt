@@ -28,6 +28,7 @@ class ModeSettingsActivity : Activity() {
         val chips = c.hbox()
         val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(chips) }
         val modes = Mode.entries.filter { it != Mode.DAILY }
+        Mode.of(intent.getStringExtra("mode")).takeIf { it != Mode.DAILY }?.let { mode = it }
         fun paint() = modes.forEachIndexed { i, m ->
             val t = chips.getChildAt(i) as android.widget.TextView
             val sel = m == mode

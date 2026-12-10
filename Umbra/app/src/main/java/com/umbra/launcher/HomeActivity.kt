@@ -41,14 +41,27 @@ import kotlin.math.abs
 class HomeActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var home: LinearLayout
-    private lateinit var clock: SplitClock
+    private var clock: SplitClock? = null
     private lateinit var backPill: TextView
     private lateinit var extras: FrameLayout
     private lateinit var todoBox: LinearLayout
-    private lateinit var circle: ModeButton
-    private lateinit var modeLabel: TextView
+    private var circle: ModeButton? = null
+    private var modeLabel: TextView? = null
     private lateinit var search: SearchLayer
     private lateinit var picker: PickerLayer
+    private lateinit var bubbles: BubbleLayer
+    // Poster look
+    private var poster = true
+    private var look = ""
+    private var glow: View? = null
+    private var bigTime: TextClock? = null
+    private var line: View? = null
+    private var lineColor = Ui.TEXT
+    private var lineFade: android.animation.ValueAnimator? = null
+    private var modeRow: View? = null
+    private var modeName: TextView? = null
+    private var modeBlurb: TextView? = null
+    private var appTime: AppTimeCard? = null
     private lateinit var pinned: PinnedLayer
     private lateinit var hint: View
     private lateinit var gestures: GestureDetector
@@ -60,14 +73,21 @@ class HomeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
-        buildHome()
+        look = lookKey()
+        poster = App.prefs.getString("home_style", "poster") == "poster"
+        if (poster) buildPoster() else buildHome()
         search = SearchLayer(this) { closeLayers() }
         picker = PickerLayer(this, onPick = { m -> closeLayers(); ModeEngine.switchTo(m) }, onClose = { closeLayers() })
         pinned = PinnedLayer(this) { closeLayers() }
+        bubbles = BubbleLayer(this, onPick = { m -> ModeEngine.switchTo(m) }, onDone = { watchBack(false) })
+        glow?.let { g ->
+            root.addView(g, FrameLayout.LayoutParams(GLOW_W(), dp(640), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = -dp(56) })
+        }
         root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(pinned.view, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(search.view, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(picker.view, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(bubbles.view, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
         edgeToEdge(home, extraTop = dp(14), extraBottom = dp(18))
         edgeToEdge(pinned.view, extraTop = dp(8))
@@ -107,18 +127,12 @@ class HomeActivity : Activity() {
         home = vbox(Gravity.CENTER_HORIZONTAL).apply { setPadding(dp(24), 0, dp(24), 0) }
 
         val top = hbox().apply { minimumHeight = dp(38) }
-        backPill = text("", 13f, Ui.TEXT, Ui.MEDIUM).apply {
-            background = pill(0xFF161618.toInt(), 100, Ui.LINE)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            visibility = View.GONE
-            pressable { ModeEngine.endAuto() }
-        }
+        backPill = makeBackPill()
         top.addView(backPill)
         home.addView(top, lp())
 
         home.addView(View(this), lp(1, 0, 0.5f))
-        clock = SplitClock(this)
-        home.addView(clock, lp().margins(l = dp(8)))
+        clock = SplitClock(this).also { home.addView(it, lp().margins(l = dp(8))) }
         extras = FrameLayout(this)
         home.addView(extras, lp().margins(t = dp(24)))
         home.addView(View(this), lp(1, 0, 1f))
@@ -126,12 +140,12 @@ class HomeActivity : Activity() {
         todoBox = vbox(Gravity.CENTER_HORIZONTAL)
         home.addView(todoBox, lp().margins(b = dp(6)))
 
-        circle = ModeButton(this)
-        circle.defaultFocusHighlightEnabled = false
-        circle.pressable(0.94f, onLong = { openSettings() }) { openPicker() }
-        home.addView(circle, lp(dp(168), dp(168)))
-        modeLabel = text("", 13f, Ui.DIM)
-        home.addView(modeLabel, lp(WRAP, WRAP).margins(t = dp(2)))
+        circle = ModeButton(this).also { c ->
+            c.defaultFocusHighlightEnabled = false
+            c.pressable(0.94f, onLong = { openSettings() }) { openPicker() }
+            home.addView(c, lp(dp(168), dp(168)))
+        }
+        modeLabel = text("", 13f, Ui.DIM).also { home.addView(it, lp(WRAP, WRAP).margins(t = dp(2))) }
 
         hint = vbox(Gravity.CENTER_HORIZONTAL).apply {
             minimumHeight = dp(44)
@@ -144,6 +158,99 @@ class HomeActivity : Activity() {
         home.addView(hint, lp(WRAP, WRAP).margins(t = dp(8)))
     }
 
+    private fun makeBackPill() = text("", 13f, Ui.TEXT, Ui.MEDIUM).apply {
+        background = pill(0xFF161618.toInt(), 100, Ui.LINE)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        visibility = View.GONE
+        pressable { ModeEngine.endAuto() }
+    }
+
+    /** What the Home look depends on: if it changes in Settings, Home rebuilds itself. */
+    private fun lookKey() = App.prefs.getString("home_style", "poster") + "/" + AppTime.enabled()
+
+    private fun GLOW_W() = (resources.displayMetrics.widthPixels * 1.6f).toInt()
+
+    /**
+     * Poster look: day and date at the top, the app-time circle (or the mode's own panel), then at the bottom
+     * a big time, a line in the mode's color and the mode's name. Tap the name for the bubble picker.
+     */
+    private fun buildPoster() {
+        home = vbox().apply { setPadding(dp(24), 0, dp(24), 0) }
+        val top = hbox()
+        top.addView(TextClock(this).apply {
+            format12Hour = "EEEE"; format24Hour = "EEEE"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(Ui.DIM); typeface = Ui.REGULAR
+        }, lp(0, WRAP, 1f))
+        top.addView(TextClock(this).apply {
+            format12Hour = "d MMMM"; format24Hour = "d MMMM"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(Ui.DIM); typeface = Ui.REGULAR
+        }, lp(WRAP, WRAP))
+        home.addView(top, lp().margins(t = dp(6)))
+        backPill = makeBackPill()
+        home.addView(backPill, lp(WRAP, WRAP).margins(t = dp(14)))
+        extras = FrameLayout(this)
+        home.addView(extras, lp().margins(t = dp(44)))
+        home.addView(View(this), lp(1, 0, 1f))
+        todoBox = vbox(Gravity.CENTER_HORIZONTAL)
+        home.addView(todoBox, lp().margins(b = dp(18)))
+
+        val avail = resources.displayMetrics.widthPixels - dp(48)
+        bigTime = TextClock(this).apply {
+            format12Hour = "h:mm"; format24Hour = "H:mm"
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 600, false)
+            letterSpacing = -0.05f; includeFontPadding = false; maxLines = 1
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(dpf(150), avail / 2.35f))
+            setTextColor(Ui.TEXT)
+        }
+        home.addView(bigTime, lp(WRAP, WRAP).margins(l = -dp(4)))
+        line = View(this).apply { background = pill(Ui.TEXT, 2) }
+        home.addView(line, lp(MATCH, dp(2)).margins(t = dp(20)))
+
+        modeName = text("", 52f, Ui.TEXT, Ui.SERIF).apply { maxLines = 1; letterSpacing = -0.01f }
+        modeRow = hbox(Gravity.NO_GRAVITY).apply {
+            isBaselineAligned = true
+            addView(modeName, lp(0, WRAP, 1f))
+            addView(text("change ↺", 13f, Ui.DIM).apply { setPadding(dp(16), dp(12), 0, dp(12)) }, lp(WRAP, WRAP))
+            pressable(0.98f, onLong = { openSettings() }) { openPicker() }
+        }
+        home.addView(modeRow, lp().margins(t = dp(6)))
+        modeBlurb = text("", 12f, Ui.DIM)
+        home.addView(modeBlurb, lp())
+        hint = text("Swipe up to search · left for quick apps", 11f, Ui.FAINT).apply {
+            minHeight = dp(40); gravity = Gravity.CENTER_VERTICAL
+            contentDescription = "Search apps"
+            pressable { openSearch() }
+        }
+        home.addView(hint, lp().margins(t = dp(10)))
+        glow = View(this)
+    }
+
+    /** Soft light in the mode's color behind the time. A painted gradient (no blur); it drifts in once, then sits still. */
+    private fun paintGlow(m: Mode, animate: Boolean) {
+        val g = glow ?: return
+        val strength = when (m) { Mode.SURVIVAL -> 0; Mode.DAILY -> 0x1C; Mode.SLEEP -> 0x26; else -> 0x48 }
+        g.background = if (strength == 0) null else android.graphics.drawable.GradientDrawable().apply {
+            gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+            setGradientCenter(0.5f, 0.5f)
+            gradientRadius = dpf(320)
+            setColors(intArrayOf(withAlpha(m.color, strength), withAlpha(m.color, strength / 3), 0), floatArrayOf(0f, 0.45f, 1f))
+        }
+        if (!animate) return
+        g.alpha = 0f; g.translationX = -dpf(30); g.translationY = dpf(40); g.scaleX = 0.85f; g.scaleY = 0.85f
+        g.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(2600).setInterpolator(Ui.EASE).start()
+    }
+
+    private fun paintLine(c: Int, animate: Boolean) {
+        val v = line ?: return
+        lineFade?.cancel()
+        if (!animate || c == lineColor) { lineColor = c; v.background = pill(c, 2); return }
+        lineFade = android.animation.ValueAnimator.ofObject(android.animation.ArgbEvaluator(), lineColor, c).apply {
+            duration = 450
+            addUpdateListener { lineColor = it.animatedValue as Int; v.background = pill(lineColor, 2) }
+            start()
+        }
+    }
+
     // ---- mode look ----
 
     private fun renderMode(animate: Boolean) {
@@ -152,15 +259,24 @@ class HomeActivity : Activity() {
             ModeEngine.reason != Reason.MANUAL && m != Mode.DAILY -> "${m.label} · auto"
             else -> m.label
         }
-        modeLabel.text = label
-        circle.setMode(m, animate && shownMode != null)
+        modeLabel?.text = label
+        circle?.setMode(m, animate && shownMode != null)
         val dim = m == Mode.SLEEP || m == Mode.SURVIVAL
-        clock.setMode(m.color, dim, animate && shownMode != null)
+        clock?.setMode(m.color, dim, animate && shownMode != null)
+        modeName?.text = if (m.isGame) "Game" else m.label
+        modeBlurb?.text = (if (ModeEngine.reason != Reason.MANUAL && m != Mode.DAILY) "Automatic · " else "") +
+            (if (m.isGame) "${m.short} · " else "") + m.blurb
+        modeRow?.contentDescription = "Mode: ${m.label}. Tap to change, hold for settings."
+        bigTime?.setTextColor(if (dim) 0xFF8A8A90.toInt() else Ui.TEXT)
+        paintLine(m.color, animate && shownMode != null)
         if (shownMode != m) {
+            paintGlow(m, animate || shownMode == null)
             shownMode = m
             extras.removeAllViews()
-            buildExtras(m)?.let { v -> extras.addView(v); if (animate) v.rise(80) }
-            clock.setCompact(extras.childCount > 0)
+            val panel = buildExtras(m) ?: if (poster && AppTime.enabled()) appTimeCard().view else null
+            panel?.let { v -> extras.addView(v); if (animate) v.rise(80) }
+            if (panel != null && panel === appTime?.view) appTime?.refresh()
+            clock?.setCompact(extras.childCount > 0)
         }
         updateBackPill()
         renderTodos()
@@ -237,6 +353,8 @@ class HomeActivity : Activity() {
         else -> null
     }
 
+    private fun appTimeCard(): AppTimeCard = appTime ?: AppTimeCard(this).also { appTime = it }
+
     private fun tile(iconRes: Int, label: String, tint: Int, onClick: () -> Unit): View = vbox(Gravity.CENTER).apply {
         background = card(20)
         addView(icon(iconRes, tint, 24))
@@ -264,19 +382,28 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (lookKey() != look) { recreate(); return }
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         ModeEngine.listen(onModeChange)
         ModeEngine.onHomeShown()
         checkNewPermissions()
         renderMode(animate = false)
-        if (!search.isOpen && !picker.isOpen) circle.turn()
+        if (!search.isOpen && !picker.isOpen) circle?.turn()
+        if (appTime?.view?.parent != null) appTime?.refresh()
     }
 
     override fun onPause() {
         super.onPause()
+        if (look != lookKey()) return
         unregisterReceiver(batteryReceiver)
         ModeEngine.unlisten(onModeChange)
         search.hideKeyboard()
+    }
+
+    /** Back on Home from an app: the glow drifts in again (a few seconds, then still). */
+    override fun onRestart() {
+        super.onRestart()
+        shownMode?.let { paintGlow(it, animate = true) }
     }
 
     override fun onStop() {
@@ -293,7 +420,7 @@ class HomeActivity : Activity() {
     /** Double-tap to lock only counts on empty space, not on the circle, the finish-up row or a mode's tiles. */
     private fun onEmptySpace(e: MotionEvent): Boolean {
         val r = android.graphics.Rect()
-        return listOf(circle, todoBox, extras, backPill, hint, modeLabel).none { v ->
+        return listOfNotNull(circle, todoBox, extras, backPill, hint, modeLabel, modeRow).none { v ->
             v.visibility == View.VISIBLE && v.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt())
         }
     }
@@ -304,7 +431,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!search.isOpen && !picker.isOpen) gestures.onTouchEvent(ev)
+        if (!search.isOpen && !picker.isOpen && !bubbles.isOpen) gestures.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
     }
 
@@ -312,33 +439,35 @@ class HomeActivity : Activity() {
 
     private fun openSearch() {
         if (search.isOpen) return
-        picker.close(false)
+        picker.close(false); bubbles.close(false)
         search.open()
         watchBack(true)
     }
 
     private fun openPinned() {
         if (pinned.isOpen) return
-        search.close(false); picker.close(false)
+        search.close(false); picker.close(false); bubbles.close(false)
         pinned.open()
         watchBack(true)
     }
 
     private fun openPicker() {
-        picker.open()
+        if (poster) bubbles.open() else picker.open()
         watchBack(true)
     }
 
     private fun closeLayers(animate: Boolean = true) {
         search.close(animate)
         picker.close(animate)
+        bubbles.close(animate)
         pinned.close(animate)
         watchBack(false)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (search.isOpen || picker.isOpen || pinned.isOpen) closeLayers()
+        if (bubbles.isOpen && bubbles.back()) return
+        if (search.isOpen || picker.isOpen || pinned.isOpen || bubbles.isOpen) closeLayers()
     }
 
     /** Android 13+ handles Back with callbacks; listen only while a layer is open. */
@@ -348,7 +477,7 @@ class HomeActivity : Activity() {
         (backCallback as? OnBackInvokedCallback)?.let { d.unregisterOnBackInvokedCallback(it) }
         backCallback = null
         if (on) {
-            val cb = OnBackInvokedCallback { closeLayers() }
+            val cb = OnBackInvokedCallback { if (!(bubbles.isOpen && bubbles.back())) closeLayers() }
             d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
             backCallback = cb
         }

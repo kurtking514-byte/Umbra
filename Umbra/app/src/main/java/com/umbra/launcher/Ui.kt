@@ -43,6 +43,10 @@ object Ui {
     val LIGHT: Typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
     val REGULAR: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+    /** Instrument Serif (free font, licence in Umbra/licenses): mode names and big headings in the Poster look. */
+    val SERIF: Typeface by lazy { App.ctx.resources.getFont(R.font.instrument_serif_regular) }
+    val SERIF_ITALIC: Typeface by lazy { App.ctx.resources.getFont(R.font.instrument_serif_italic) }
 }
 
 fun Context.dp(v: Number): Int = (v.toFloat() * resources.displayMetrics.density + 0.5f).toInt()

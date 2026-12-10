@@ -69,6 +69,19 @@ class SettingsActivity : Activity() {
         g2.addView(c.row("Game mode when a game opens", "Back to your previous mode when you return home",
             c.toggle(App.prefs.getBoolean("auto_game", true), Mode.GAME_PERF.color) { App.prefs.edit().putBoolean("auto_game", it).apply() }))
 
+        page.section("Look")
+        val gl = page.group()
+        val poster = App.prefs.getString("home_style", "poster") == "poster"
+        gl.addView(c.row("Home look", if (poster) "Poster: big time at the bottom, tap the mode name for bubbles"
+            else "Classic: clock on the left, mode circle at the bottom"))
+        gl.addView(c.segmented(listOf("Poster", "Classic"), if (poster) 0 else 1) {
+            App.prefs.edit().putString("home_style", if (it == 0) "poster" else "classic").apply(); build()
+        }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
+        if (poster) {
+            gl.addView(c.divider())
+            gl.addView(c.row("App time on Home", "A circle showing how long you spent in your top apps today. Tap it for the next app, hold to set a daily limit.",
+                c.toggle(AppTime.enabled(), Ui.TEXT) { App.prefs.edit().putBoolean("apptime_on", it).apply() }))
+        }
         page.section("Home and search")
         val gh = page.group()
         gh.addView(c.row("Quick apps", "Swipe left on Home. ${Pins.apps().size.let { if (it == 0) "Shows your most used apps until you pin some." else "$it pinned." }} Hold any app in search to pin it."))
@@ -118,7 +131,7 @@ class SettingsActivity : Activity() {
 
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.6", "A light home screen with modes. No Developer options needed."))
+        g4.addView(c.row("Umbra 0.7", "A light home screen with modes. No Developer options needed."))
     }
 
     @Deprecated("Deprecated in Java")
