@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Toast
+import kotlin.math.abs
 
 /**
  * Pinned apps (the Quick apps page, swipe left on Home) and shortcuts: the ones apps offer on hold
@@ -189,10 +190,20 @@ object AppMenu {
     }
 }
 
-/** Quick apps: swipe left on Home. Your pinned apps as big icons, one tap away, plus shortcuts other apps added. */
+/**
+ * Swipe left on Home: pages you swipe through sideways. The first is Quick apps (your pinned apps and added shortcuts),
+ * then every app, sorted into groups like the iPhone's App Library, or A to Z (Settings → Look).
+ * Only the page you see and its neighbours hold icons, so memory stays small however many apps you have.
+ */
 class PinnedLayer(private val a: Activity, private val onClose: () -> Unit) {
     val view = FrameLayout(a)
+    private val pager = Pager(a, onPage = { onPage(it) }, onPullPastStart = { onClose() })
+    private val dots = a.hbox(Gravity.CENTER)
     private val col = a.vbox()
+    private val quick = ScrollView(a).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
+    private val holders = ArrayList<FrameLayout>()
+    private val makers = ArrayList<() -> View>()
+    private var group: View? = null
     var isOpen = false; private set
     private val iconPx = a.dp(52)
 
@@ -200,15 +211,17 @@ class PinnedLayer(private val a: Activity, private val onClose: () -> Unit) {
         view.setBackgroundColor(Ui.BG)
         view.visibility = View.GONE
         view.isClickable = true
-        val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER }
         col.setPadding(a.dp(16), a.dp(24), a.dp(16), a.dp(24))
-        scroll.addView(col)
-        view.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+        quick.addView(col)
+        view.addView(pager, FrameLayout.LayoutParams(MATCH, MATCH).apply { bottomMargin = a.dp(30) })
+        view.addView(dots, FrameLayout.LayoutParams(MATCH, a.dp(30), Gravity.BOTTOM))
     }
 
     fun open() {
         isOpen = true
         build()
+        pager.show(0, false)
+        onPage(0)
         view.visibility = View.VISIBLE
         view.alpha = 0f
         view.translationX = a.dpf(60)
@@ -218,13 +231,139 @@ class PinnedLayer(private val a: Activity, private val onClose: () -> Unit) {
     fun close(animate: Boolean = true) {
         if (!isOpen) return
         isOpen = false
-        if (!animate) { view.visibility = View.GONE; return }
-        view.animate().alpha(0f).translationX(a.dpf(60)).setDuration(160).withEndAction { view.visibility = View.GONE }.start()
+        closeGroup(false)
+        val done = { view.visibility = View.GONE; holders.forEach { it.removeAllViews() } } // let go of the icons
+        if (!animate) { done(); return }
+        view.animate().alpha(0f).translationX(a.dpf(60)).setDuration(160).withEndAction(done).start()
     }
 
-    fun refresh() { if (isOpen) build() }
+    /** Back: closes an open group first. Returns false when there was nothing to close here. */
+    fun back(): Boolean { if (group == null) return false; closeGroup(true); return true }
+
+    fun refresh() { if (isOpen) { val at = pager.page; build(); pager.show(at, false); onPage(pager.page) } }
 
     private fun build() {
+        buildQuick()
+        pager.removeAllViews()
+        holders.clear(); makers.clear()
+        pager.addView(quick)
+        holders += FrameLayout(a); makers += { quick } // page 0 is always built
+        Apps.ensureLoaded()
+        val hidden = Lists.hidden()
+        val apps = Apps.list.filter { it.pkg !in hidden }
+        val usable = (if (view.height > 0) view.height - view.paddingTop - view.paddingBottom else a.resources.displayMetrics.heightPixels - a.dp(90)) - a.dp(30 + 24)
+        if (App.prefs.getString("pages_sort", "groups") == "az") {
+            val rows = maxOf(4, usable / a.dp(104))
+            apps.chunked(4 * rows).forEach { slice -> addPage { a.appGrid(slice, 4, a.dp(20)) { refresh() } } }
+        } else {
+            val rows = maxOf(2, usable / a.dp(210))
+            Groups.all(apps).chunked(2 * rows).forEach { slice -> addPage { groupsPage(slice) } }
+        }
+    }
+
+    private fun addPage(make: () -> View) {
+        val h = FrameLayout(a)
+        pager.addView(h)
+        holders += h; makers += make
+    }
+
+    /** Fill the page you're on and its neighbours; empty the rest. */
+    private fun onPage(i: Int) {
+        for (k in 1 until holders.size) {
+            val h = holders[k]
+            val near = abs(k - i) <= 1
+            if (near && h.childCount == 0) h.addView(makers[k]().apply { setPadding(a.dp(12), a.dp(24), a.dp(12), 0) },
+                FrameLayout.LayoutParams(MATCH, WRAP))
+            if (!near && h.childCount > 0) h.removeAllViews()
+        }
+        dots.removeAllViews()
+        if (holders.size > 1) holders.indices.forEach { k ->
+            dots.addView(View(a).apply { background = a.pill(if (k == i) Ui.TEXT else 0x40FFFFFF) },
+                LinearLayout.LayoutParams(a.dp(6), a.dp(6)).apply { setMargins(a.dp(4), 0, a.dp(4), 0) })
+        }
+    }
+
+    // ---- groups (App Library style) ----
+
+    private fun groupsPage(groups: List<Pair<String, List<AppEntry>>>): View = a.vbox().apply {
+        groups.chunked(2).forEachIndexed { i, pair ->
+            val row = a.hbox(Gravity.TOP)
+            pair.forEach { (name, l) -> row.addView(groupCard(name, l), lp(0, WRAP, 1f).margins(l = a.dp(6), r = a.dp(6))) }
+            if (pair.size == 1) row.addView(View(a), lp(0, 1, 1f).margins(l = a.dp(6), r = a.dp(6)))
+            addView(row, lp().margins(t = if (i == 0) 0 else a.dp(18)))
+        }
+    }
+
+    /** A card of four: three apps you can open right away, and the fourth spot opens the whole group when there are more. */
+    private fun groupCard(name: String, l: List<AppEntry>): View = a.vbox(Gravity.CENTER_HORIZONTAL).apply {
+        val card = a.vbox().apply { background = a.card(26); setPadding(a.dp(10), a.dp(12), a.dp(10), a.dp(12)) }
+        val more = l.size > 4
+        val shown: List<Any> = if (more) l.take(3) + listOf(l.drop(3)) else l.take(4)
+        shown.chunked(2).forEach { pair ->
+            val row = a.hbox(Gravity.CENTER)
+            pair.forEach { item ->
+                @Suppress("UNCHECKED_CAST")
+                val cell = if (item is AppEntry) bigIcon(item) else cluster(name, l, item as List<AppEntry>)
+                row.addView(cell, lp(0, a.dp(68), 1f))
+            }
+            if (pair.size == 1) row.addView(View(a), lp(0, a.dp(68), 1f))
+            card.addView(row, lp())
+        }
+        if (shown.size <= 2) card.addView(View(a), lp(MATCH, a.dp(68))) // every card is two rows tall
+        addView(card, lp())
+        addView(a.text(name, 12f, Ui.DIM).apply { gravity = Gravity.CENTER; pressable { openGroup(name, l) } }, lp().margins(t = a.dp(8)))
+    }
+
+    private fun bigIcon(e: AppEntry): View = ImageView(a).apply {
+        setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(6))
+        Apps.bindIcon(this, e)
+        contentDescription = e.label
+        if (Lists.isPaused(e.pkg) || Profiles.isQuiet(e.user)) alpha = 0.4f
+        pressable(0.9f, onLong = { AppMenu.show(a, this, e) { refresh() } }) { AppMenu.open(a, e) }
+    }
+
+    /** Four tiny icons in one spot, like the iPhone. Tap for the whole group. */
+    private fun cluster(name: String, all: List<AppEntry>, rest: List<AppEntry>): View = a.vbox(Gravity.CENTER).apply {
+        rest.take(4).chunked(2).forEach { pair ->
+            val r = a.hbox(Gravity.CENTER)
+            pair.forEach { e -> r.addView(ImageView(a).apply { Apps.bindIcon(this, e) }, LinearLayout.LayoutParams(a.dp(24), a.dp(24)).apply { setMargins(a.dp(2), a.dp(2), a.dp(2), a.dp(2)) }) }
+            addView(r)
+        }
+        contentDescription = "$name, ${all.size} apps"
+        pressable(0.9f) { openGroup(name, all) }
+    }
+
+    private fun openGroup(name: String, l: List<AppEntry>) {
+        closeGroup(false)
+        val scroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false; setBackgroundColor(Ui.BG); isClickable = true }
+        val c = a.vbox().apply { setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(24)) }
+        val head = a.hbox()
+        head.addView(a.icon(R.drawable.ic_back, Ui.TEXT, 22).apply {
+            layoutParams = LinearLayout.LayoutParams(a.dp(44), a.dp(44))
+            setPadding(a.dp(11), a.dp(11), a.dp(11), a.dp(11))
+            contentDescription = "Back"
+            pressable { closeGroup(true) }
+        })
+        head.addView(a.text(name, 30f, Ui.TEXT, Ui.LIGHT).apply { letterSpacing = -0.02f }, lp(WRAP, WRAP).margins(l = a.dp(4)))
+        c.addView(head, lp().margins(b = a.dp(18)))
+        c.addView(a.appGrid(l, 4, a.dp(20)) { closeGroup(false); refresh() }, lp())
+        scroll.addView(c)
+        view.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+        group = scroll
+        scroll.alpha = 0f; scroll.scaleX = 0.94f; scroll.scaleY = 0.94f
+        scroll.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(Ui.EASE).start()
+    }
+
+    private fun closeGroup(animate: Boolean) {
+        val g = group ?: return
+        group = null
+        if (!animate) { view.removeView(g); return }
+        g.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(150).withEndAction { view.removeView(g) }.start()
+    }
+
+    // ---- page 1: Quick apps ----
+
+    private fun buildQuick() {
         col.removeAllViews()
         col.addView(a.text("Quick apps", 30f, Ui.TEXT, Ui.LIGHT).apply { letterSpacing = -0.02f }, lp().margins(l = a.dp(8), b = a.dp(18)))
         val pins = Pins.apps()
@@ -252,7 +391,7 @@ class PinnedLayer(private val a: Activity, private val onClose: () -> Unit) {
                 r.pressable(0.98f, onLong = {
                     PopupMenu(a, r).apply {
                         menu.add(0, 1, 0, "Remove")
-                        setOnMenuItemClickListener { Pins.unpin(s); build(); true }
+                        setOnMenuItemClickListener { Pins.unpin(s); refresh(); true }
                         show()
                     }
                 }) { Pins.start(a, s) }
@@ -272,7 +411,7 @@ class PinnedLayer(private val a: Activity, private val onClose: () -> Unit) {
         }, lp(WRAP, WRAP).margins(t = a.dp(8)))
         if (Lists.isPaused(e.pkg) || Profiles.isQuiet(e.user)) alpha = 0.4f
         contentDescription = e.label
-        pressable(onLong = { AppMenu.show(a, this, e) { build() } }) { AppMenu.open(a, e) }
+        pressable(onLong = { AppMenu.show(a, this, e) { refresh() } }) { AppMenu.open(a, e) }
     }
 }
 

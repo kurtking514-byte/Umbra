@@ -28,6 +28,7 @@ class AppEntry(
     val user: UserHandle,
     val system: Boolean,
     val categoryGame: Boolean,
+    val category: Int = ApplicationInfo.CATEGORY_UNDEFINED,
 ) {
     val key = "$pkg/$cls"
     val norm = Apps.normalize(label)
@@ -44,7 +45,11 @@ object Apps {
     @Volatile var list: List<AppEntry> = emptyList(); private set
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private val iconCache = LruCache<String, Bitmap>(48)
+    /** Icons are drawn once at one size and kept up to about 6 MB; the oldest drop out first. */
+    private val iconCache = object : LruCache<String, Bitmap>(6 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private val iconPx by lazy { (52 * App.ctx.resources.displayMetrics.density).toInt() }
     private val counts get() = App.ctx.getSharedPreferences("counts", Context.MODE_PRIVATE)
     private val la get() = App.ctx.getSystemService(LauncherApps::class.java)
     private var watching = false
@@ -70,6 +75,7 @@ object Apps {
                     info.label.toString(), ai.packageName, info.componentName.className, user,
                     ai.flags and ApplicationInfo.FLAG_SYSTEM != 0,
                     ai.category == ApplicationInfo.CATEGORY_GAME,
+                    ai.category,
                 )
             }
         }
@@ -167,8 +173,9 @@ object Apps {
         ctx.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${e.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Puts the app icon into [view], loading it off the main thread the first time. */
-    fun bindIcon(view: ImageView, e: AppEntry, sizePx: Int) {
+    /** Puts the app icon into [view], loading it off the main thread the first time. [sizePx] is unused: one size fits all views. */
+    @Suppress("UNUSED_PARAMETER")
+    fun bindIcon(view: ImageView, e: AppEntry, sizePx: Int = 0) {
         view.tag = e.key
         val hit = iconCache.get(e.key)
         if (hit != null) { view.setImageBitmap(hit); return }
@@ -176,7 +183,7 @@ object Apps {
         io.execute {
             val bmp = runCatching {
                 val info = la.resolveActivity(Intent(Intent.ACTION_MAIN).setClassName(e.pkg, e.cls), e.user)
-                iconBitmap(info.getBadgedIcon(0), sizePx)
+                iconBitmap(info.getBadgedIcon(0), iconPx)
             }.getOrNull() ?: return@execute
             iconCache.put(e.key, bmp)
             main.post { if (view.tag == e.key) view.setImageBitmap(bmp) }

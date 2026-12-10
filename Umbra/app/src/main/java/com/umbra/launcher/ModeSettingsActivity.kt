@@ -66,7 +66,8 @@ class ModeSettingsActivity : Activity() {
         if (mode.isOn(Tweak.PAUSE_DISTRACTING) || mode == Mode.STUDY) lists += Triple(Lists.KEY_STUDY, "Apps to pause", "${Lists.study().size} apps")
         if (mode.tweaks.any { it.first == Tweak.BLOCK_BACKGROUND }) lists += Triple(Lists.KEY_BG_MODE, "Apps blocked in the background", "${Lists.backgroundBlock().size} apps")
         if (mode == Mode.SURVIVAL) lists += Triple(Lists.KEY_SURVIVAL_ALLOW, "Apps still allowed", "${Lists.survivalAllow().size} extra apps")
-        if (mode.isGame) lists += Triple(AppPickerActivity.GAMES, "Games", "${Apps.list.count { it.isGame }} games")
+        if (mode.isGame) lists += Triple(AppPickerActivity.GAMES, "Games", "${Apps.list.count { it.isGame }} games · on Home")
+        ModeApps.key(mode)?.let { k -> lists += Triple(k, "On Home", "${ModeApps.chosen(mode).size} apps") }
         if (lists.isNotEmpty()) {
             section("Apps")
             val ga = group()
@@ -113,7 +114,7 @@ class AppPickerActivity : Activity() {
             GAMES -> Apps.list.filter { it.isGame }.map { it.pkg }
             Lists.KEY_STUDY -> Lists.study()
             Lists.KEY_BG_MODE -> Lists.backgroundBlock()
-            else -> Lists.get(key) { emptySet() }
+            else -> Mode.entries.firstOrNull { ModeApps.key(it) == key }?.let { ModeApps.chosen(it) } ?: Lists.get(key) { emptySet() }
         }
         val c = page.ctx
         val field = EditText(c).apply {

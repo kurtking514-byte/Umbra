@@ -76,6 +76,18 @@ class SettingsActivity : Activity() {
         gl.addView(c.segmented(listOf("Poster", "Classic"), if (poster) 0 else 1) {
             App.prefs.edit().putString("home_style", if (it == 0) "poster" else "classic").apply(); build()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
+        gl.addView(c.divider())
+        gl.addView(c.row("Mode picker", null))
+        val bubbles = (App.prefs.getString("picker_style", null) ?: if (poster) "bubbles" else "bento") == "bubbles"
+        gl.addView(c.segmented(listOf("Bubbles", "Bento"), if (bubbles) 0 else 1) {
+            App.prefs.edit().putString("picker_style", if (it == 0) "bubbles" else "bento").apply()
+        }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
+        gl.addView(c.divider())
+        gl.addView(c.row("App pages", "Swipe left on Home"))
+        val az = App.prefs.getString("pages_sort", "groups") == "az"
+        gl.addView(c.segmented(listOf("Groups", "A to Z"), if (az) 1 else 0) {
+            App.prefs.edit().putString("pages_sort", if (it == 1) "az" else "groups").apply()
+        }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         if (poster) {
             gl.addView(c.divider())
             gl.addView(c.row("App time on Home", null,
@@ -83,7 +95,7 @@ class SettingsActivity : Activity() {
         }
         page.section("Home and search")
         val gh = page.group()
-        gh.addView(c.row("Quick apps", Pins.apps().size.let { if (it == 0) "Swipe left on Home" else "$it pinned" }))
+        gh.addView(c.row("Quick apps", Pins.apps().size.let { if (it == 0) "Most used" else "$it pinned" }))
         gh.addView(c.divider())
         val hidden = Lists.hidden().size
         gh.addView(c.row("Hidden apps", if (hidden == 0) "None" else "$hidden hidden") {

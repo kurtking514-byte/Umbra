@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -70,6 +71,7 @@ class HomeActivity : Activity() {
     private var backCallback: Any? = null
     private val onModeChange: () -> Unit = { val before = shownMode; renderMode(animate = true); announce(before) }
     private var pickedMode: Mode? = null
+    private var appsSlot: FrameLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,7 +122,7 @@ class HomeActivity : Activity() {
 
         renderMode(animate = false)
         home.rise(distanceDp = 10, durationMs = 380)
-        Apps.loadAsync()
+        Apps.loadAsync { shownMode?.let { buildPanel(it, animate = false) } }
     }
 
     private fun buildHome() {
@@ -151,7 +153,7 @@ class HomeActivity : Activity() {
             minimumHeight = dp(44)
             gravity = Gravity.CENTER
             addView(icon(R.drawable.ic_up, Ui.FAINT, 0).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(12)) })
-            addView(text("Swipe up to search · left for quick apps", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = dp(4)))
+            addView(text("Swipe up to search · left for apps", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = dp(4)))
             contentDescription = "Search apps"
             pressable { openSearch() }
         }
@@ -216,7 +218,7 @@ class HomeActivity : Activity() {
         home.addView(modeRow, lp().margins(t = dp(6)))
         modeBlurb = text("", 12f, Ui.DIM)
         home.addView(modeBlurb, lp())
-        hint = text("Swipe up to search · left for quick apps", 11f, Ui.FAINT).apply {
+        hint = text("Swipe up to search · left for apps", 11f, Ui.FAINT).apply {
             minHeight = dp(40); gravity = Gravity.CENTER_VERTICAL
             contentDescription = "Search apps"
             pressable { openSearch() }
@@ -272,11 +274,7 @@ class HomeActivity : Activity() {
         if (shownMode != m) {
             paintGlow(m, animate || shownMode == null)
             shownMode = m
-            extras.removeAllViews()
-            val panel = buildExtras(m) ?: if (poster && AppTime.enabled()) appTimeCard().view else null
-            panel?.let { v -> extras.addView(v); if (animate) v.rise(80) }
-            if (panel != null && panel === appTime?.view) appTime?.refresh()
-            clock?.setCompact(extras.childCount > 0)
+            buildPanel(m, animate)
         }
         updateBackPill()
         renderTodos()
@@ -371,6 +369,37 @@ class HomeActivity : Activity() {
         else -> null
     }
 
+    /**
+     * Under the date: the mode's own panel (Study timer, Travel and Survival tiles) or the app-time circle,
+     * then the mode's apps: your games in Game (instead of the circle), video apps in Watch, your most used in Daily.
+     */
+    private fun buildPanel(m: Mode, animate: Boolean) {
+        extras.removeAllViews()
+        val apps = modeAppList(m)
+        val box = vbox()
+        val panel = buildExtras(m) ?: if (poster && AppTime.enabled() && !(m.isGame && apps.isNotEmpty())) appTimeCard().view else null
+        panel?.let { v -> (v.parent as? ViewGroup)?.removeView(v); box.addView(v, lp()) }
+        val slot = FrameLayout(this)
+        appsSlot = slot
+        box.addView(slot, lp())
+        fillApps(m, apps)
+        if (box.childCount > 1 || slot.childCount > 0) { extras.addView(box); if (animate) box.rise(80) }
+        if (panel != null && panel === appTime?.view) appTime?.refresh()
+        clock?.setCompact(extras.childCount > 0)
+    }
+
+    private fun modeAppList(m: Mode): List<AppEntry> = if (Apps.list.isEmpty()) emptyList() else ModeApps.forMode(m)
+
+    /** Only the app row is rebuilt when you come back (most-used order changes); the panel above keeps running. */
+    private fun fillApps(m: Mode, apps: List<AppEntry> = modeAppList(m)) {
+        val slot = appsSlot ?: return
+        slot.removeAllViews()
+        if (apps.isEmpty()) return
+        val below = (slot.parent as? ViewGroup)?.indexOfChild(slot) ?: 0
+        slot.addView(appGrid(apps, 4, dp(14)) { fillApps(ModeEngine.current) },
+            FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = if (below > 0) dp(30) else 0 })
+    }
+
     private fun appTimeCard(): AppTimeCard = appTime ?: AppTimeCard(this).also { appTime = it }
 
     private fun tile(iconRes: Int, label: String, tint: Int, onClick: () -> Unit): View = vbox(Gravity.CENTER).apply {
@@ -425,7 +454,7 @@ class HomeActivity : Activity() {
     /** Back on Home from an app: the glow drifts in again (a few seconds, then still). */
     override fun onRestart() {
         super.onRestart()
-        shownMode?.let { paintGlow(it, animate = true) }
+        shownMode?.let { paintGlow(it, animate = true); if (it == ModeEngine.current) fillApps(it) }
     }
 
     override fun onStop() {
@@ -453,7 +482,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!search.isOpen && !picker.isOpen && !bubbles.isOpen) gestures.onTouchEvent(ev)
+        if (!search.isOpen && !picker.isOpen && !bubbles.isOpen && !pinned.isOpen) gestures.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
     }
 
@@ -474,9 +503,12 @@ class HomeActivity : Activity() {
     }
 
     private fun openPicker() {
-        if (poster) bubbles.open() else picker.open()
+        if (pickerStyle() == "bubbles") bubbles.open() else picker.open()
         watchBack(true)
     }
+
+    /** Bubbles or Bento (Settings → Look). Poster starts with Bubbles, Classic with Bento. */
+    private fun pickerStyle() = App.prefs.getString("picker_style", null) ?: if (poster) "bubbles" else "bento"
 
     private fun closeLayers(animate: Boolean = true) {
         search.close(animate)
@@ -489,6 +521,7 @@ class HomeActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (bubbles.isOpen && bubbles.back()) return
+        if (pinned.isOpen && pinned.back()) return
         if (search.isOpen || picker.isOpen || pinned.isOpen || bubbles.isOpen) closeLayers()
     }
 
@@ -499,7 +532,7 @@ class HomeActivity : Activity() {
         (backCallback as? OnBackInvokedCallback)?.let { d.unregisterOnBackInvokedCallback(it) }
         backCallback = null
         if (on) {
-            val cb = OnBackInvokedCallback { if (!(bubbles.isOpen && bubbles.back())) closeLayers() }
+            val cb = OnBackInvokedCallback { if (!(bubbles.isOpen && bubbles.back()) && !(pinned.isOpen && pinned.back())) closeLayers() }
             d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
             backCallback = cb
         }
@@ -869,7 +902,7 @@ class PickerLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
         sheet.animate().alpha(0f).translationY(a.dpf(40)).setDuration(180).withEndAction { view.visibility = View.GONE }.start()
     }
 
-    private fun header(title: String, sub: String, onBack: (() -> Unit)?): View = a.hbox().apply {
+    private fun header(title: String, sub: String?, onBack: (() -> Unit)?): View = a.hbox().apply {
         if (onBack != null) addView(a.icon(R.drawable.ic_back, Ui.TEXT, 22).apply {
             layoutParams = LinearLayout.LayoutParams(a.dp(40), a.dp(40)).margins(r = a.dp(4))
             setPadding(a.dp(9), a.dp(9), a.dp(9), a.dp(9))
@@ -878,14 +911,14 @@ class PickerLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
         })
         val col = a.vbox()
         col.addView(a.text(title, 22f, Ui.TEXT, Ui.LIGHT))
-        col.addView(a.text(sub, 12f, Ui.FAINT), lp().margins(t = a.dp(4)))
+        if (sub != null) col.addView(a.text(sub, 12f, Ui.FAINT), lp().margins(t = a.dp(4)))
         addView(col, lp(0, WRAP, 1f))
         setPadding(a.dp(6), 0, 0, a.dp(14))
     }
 
     private fun buildGrid() {
         grid.removeAllViews()
-        grid.addView(header("Modes", "Hold the circle for settings", null))
+        grid.addView(header("Modes", null, null))
         val cur = ModeEngine.current
         grid.addView(modeTile(Mode.DAILY, cur == Mode.DAILY, wide = true) { onPick(Mode.DAILY) }, lp().margins(b = a.dp(8)))
         val pairs = listOf(Mode.GAME_PERF to Mode.WATCH, Mode.STUDY to Mode.TRAVEL, Mode.SLEEP to Mode.SURVIVAL)
