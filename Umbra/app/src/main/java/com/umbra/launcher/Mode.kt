@@ -3,13 +3,13 @@ package com.umbra.launcher
 /** The seven modes. Game has two flavours, picked only after tapping Game. */
 enum class Mode(val key: String, val label: String, val short: String, val color: Int, val icon: Int, val blurb: String) {
     DAILY("daily", "Daily", "Daily", 0xFFEDEDED.toInt(), R.drawable.ic_daily, "Your normal setup"),
-    GAME_PERF("game_perf", "Game · Performance", "Performance", 0xFFE8875A.toInt(), R.drawable.ic_game, "Everything for speed"),
-    GAME_CASUAL("game_casual", "Game · Casual", "Casual", 0xFFE8875A.toInt(), R.drawable.ic_game, "Light games, long battery"),
-    WATCH("watch", "Watch", "Watch", 0xFFE07882.toInt(), R.drawable.ic_watch, "Quiet, rotate, 60 Hz"),
-    STUDY("study", "Study", "Study", 0xFF7E9CE8.toInt(), R.drawable.ic_study, "Distractions paused"),
-    TRAVEL("travel", "Travel", "Travel", 0xFF5FB89C.toInt(), R.drawable.ic_travel, "Camera and maps first"),
-    SLEEP("sleep", "Sleep", "Sleep", 0xFF9A8FD8.toInt(), R.drawable.ic_sleep, "Silent except alarms"),
-    SURVIVAL("survival", "Survival", "Survival", 0xFFD9B060.toInt(), R.drawable.ic_survival, "Only the basics");
+    GAME_PERF("game_perf", "Game · Performance", "Performance", 0xFFE0BBA3.toInt(), R.drawable.ic_game, "Everything for speed"),
+    GAME_CASUAL("game_casual", "Game · Casual", "Casual", 0xFFE0BBA3.toInt(), R.drawable.ic_game, "Light games, long battery"),
+    WATCH("watch", "Watch", "Watch", 0xFFE0AEB4.toInt(), R.drawable.ic_watch, "Quiet, rotate, 60 Hz"),
+    STUDY("study", "Study", "Study", 0xFFAEBEE0.toInt(), R.drawable.ic_study, "Distractions paused"),
+    TRAVEL("travel", "Travel", "Travel", 0xFFAED6C8.toInt(), R.drawable.ic_travel, "Camera and maps first"),
+    SLEEP("sleep", "Sleep", "Sleep", 0xFFBFB6E0.toInt(), R.drawable.ic_sleep, "Silent except alarms"),
+    SURVIVAL("survival", "Survival", "Survival", 0xFFE0D0A6.toInt(), R.drawable.ic_survival, "Only the basics");
 
     val isGame get() = this == GAME_PERF || this == GAME_CASUAL
 

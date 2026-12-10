@@ -32,9 +32,9 @@ object Ui {
     const val CARD_TOP = 0xFF1A1A1D.toInt()
     const val CARD_BOTTOM = 0xFF0F0F10.toInt()
     const val LINE = 0x14FFFFFF
-    const val SAFE = 0xFF5FB89C.toInt()
-    const val CAREFUL = 0xFFD9B060.toInt()
-    const val RISKY = 0xFFE07882.toInt()
+    const val SAFE = 0xFFAED6C8.toInt()
+    const val CAREFUL = 0xFFE0D0A6.toInt()
+    const val RISKY = 0xFFE0AEB4.toInt()
 
     /** Ease-out curve used by every movement: quick start, soft landing. */
     val EASE = PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
