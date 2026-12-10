@@ -121,7 +121,6 @@ class HomeActivity : Activity() {
         renderMode(animate = false)
         home.rise(distanceDp = 10, durationMs = 380)
         Apps.loadAsync()
-        if (!App.prefs.getBoolean("setup_seen", false)) startActivity(Intent(this, SetupActivity::class.java))
     }
 
     private fun buildHome() {
@@ -411,6 +410,8 @@ class HomeActivity : Activity() {
         announce(before)
         if (!search.isOpen && !picker.isOpen) circle?.turn()
         if (appTime?.view?.parent != null) appTime?.refresh()
+        // Setup isn't finished yet (e.g. picking Umbra as home closed it): bring it back.
+        if (!App.prefs.getBoolean("setup_seen", false)) startActivity(Intent(this, SetupActivity::class.java))
     }
 
     override fun onPause() {
@@ -612,6 +613,7 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
     private val results = a.vbox()
     private val empty = a.text("No app called that.", 14f, Ui.DIM)
     private val web = a.text("", 14f, Ui.TEXT, Ui.MEDIUM)
+    private val own = a.text("Umbra settings  ›", 14f, Ui.TEXT, Ui.MEDIUM)
     private val profileRow = a.hbox(Gravity.CENTER_HORIZONTAL)
     private val rows = ArrayList<Pair<LinearLayout, ImageView>>()
     private var shown: List<AppEntry> = emptyList()
@@ -679,6 +681,13 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
             pressable { AppMenu.webSearch(a, field.text.toString().trim()); hideKeyboard() }
         }
         view.addView(web, lp(WRAP, WRAP).margins(l = a.dp(16), t = a.dp(12)))
+        own.apply {
+            background = a.pill(0xFF161618.toInt(), 100, Ui.LINE)
+            setPadding(a.dp(18), a.dp(12), a.dp(18), a.dp(12))
+            visibility = View.GONE
+            pressable { hideKeyboard(); a.startActivity(Intent(a, SettingsActivity::class.java)) }
+        }
+        view.addView(own, lp(WRAP, WRAP).margins(l = a.dp(16), t = a.dp(8)))
     }
 
     /** Enter opens the top app, else the top added shortcut, else searches the web. */
@@ -733,6 +742,7 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
             heading.text = "Most used"
             results.visibility = View.GONE
             web.visibility = View.GONE
+            own.visibility = View.GONE
             topRow.visibility = View.VISIBLE
             buildTop()
             buildProfiles()
@@ -770,6 +780,9 @@ class SearchLayer(private val a: Activity, private val onClose: () -> Unit) {
         empty.visibility = if (shown.isEmpty() && shownShortcuts.isEmpty()) View.VISIBLE else View.GONE
         web.text = "Search the web for \u201C${q.trim()}\u201D  ›"
         web.visibility = View.VISIBLE
+        val t = q.trim().lowercase()
+        own.visibility = if (t.length >= 2 && ("umbra".startsWith(t) || "settings".startsWith(t) || "setup".startsWith(t))) View.VISIBLE else View.GONE
+        if (own.visibility == View.VISIBLE) empty.visibility = View.GONE
     }
 
     /** Work apps paused, or Private Space: one pill each, shown before you type. */

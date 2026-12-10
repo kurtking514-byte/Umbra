@@ -179,7 +179,7 @@ class Page(val activity: Activity, title: String, subtitle: String? = null) {
     }
 
     /** One numbered setup step that ticks itself off. */
-    fun step(n: Int, title: String, detail: String, ok: Boolean, action: String, onClick: () -> Unit) {
+    fun step(n: Int, title: String, detail: String?, ok: Boolean, action: String, onClick: () -> Unit) {
         val c = ctx
         val badge: View = if (ok) c.icon(R.drawable.ic_check, 0xFF000000.toInt(), 16).apply {
             background = c.pill(Mode.TRAVEL.color)
@@ -196,7 +196,7 @@ class Page(val activity: Activity, title: String, subtitle: String? = null) {
             addView(badge)
             val col = c.vbox()
             col.addView(c.text(title, 16f, if (ok) Ui.DIM else Ui.TEXT))
-            col.addView(c.text(detail, 13f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(4)))
+            if (detail != null) col.addView(c.text(detail, 13f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(4)))
             addView(col, lp(0, WRAP, 1f).margins(l = c.dp(14)))
             if (!ok) addView(c.text(action, 13f, 0xFF000000.toInt(), Ui.MEDIUM).apply {
                 background = c.pill(Ui.TEXT)

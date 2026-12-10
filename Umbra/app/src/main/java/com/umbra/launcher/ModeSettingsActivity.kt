@@ -23,7 +23,7 @@ class ModeSettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        page = Page(this, "Modes", "Pick a mode to see what it changes. Everything is put back when the mode ends.")
+        page = Page(this, "Modes", "Put back when the mode ends.")
         val c = page.ctx
         val chips = c.hbox()
         val scroll = HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(chips) }
@@ -65,8 +65,8 @@ class ModeSettingsActivity : Activity() {
         val lists = ArrayList<Triple<String, String, String>>() // key, title, detail
         if (mode.isOn(Tweak.PAUSE_DISTRACTING) || mode == Mode.STUDY) lists += Triple(Lists.KEY_STUDY, "Apps to pause", "${Lists.study().size} apps")
         if (mode.tweaks.any { it.first == Tweak.BLOCK_BACKGROUND }) lists += Triple(Lists.KEY_BG_MODE, "Apps blocked in the background", "${Lists.backgroundBlock().size} apps")
-        if (mode == Mode.SURVIVAL) lists += Triple(Lists.KEY_SURVIVAL_ALLOW, "Apps still allowed", "Calls, messages, maps and your keyboard always work. ${Lists.survivalAllow().size} extra apps.")
-        if (mode.isGame) lists += Triple(AppPickerActivity.GAMES, "Games", "Opening one of these switches to Game mode. ${Apps.list.count { it.isGame }} games.")
+        if (mode == Mode.SURVIVAL) lists += Triple(Lists.KEY_SURVIVAL_ALLOW, "Apps still allowed", "${Lists.survivalAllow().size} extra apps")
+        if (mode.isGame) lists += Triple(AppPickerActivity.GAMES, "Games", "${Apps.list.count { it.isGame }} games")
         if (lists.isNotEmpty()) {
             section("Apps")
             val ga = group()

@@ -219,7 +219,7 @@ class AppTimeCard(private val a: Activity) {
             ring.set(emptyList(), false)
             big.text = "?"; small.text = ""
             title.text = "App time"
-            note.text = "See how long you spend in each app. Tap to allow Usage access."
+            note.text = "Tap to allow Usage access"
             note.setTextColor(Ui.DIM)
             return
         }

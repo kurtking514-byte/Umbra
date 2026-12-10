@@ -80,7 +80,7 @@ class CleanerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        page = Page(this, "Cleaner", "See what's slowing your phone, and remove what you never use. Everything can be brought back.")
+        page = Page(this, "Cleaner", "Everything can be brought back.")
     }
 
     override fun onResume() {
@@ -229,8 +229,6 @@ class CleanerActivity : Activity() {
             val days = if (a.lastUsed <= 0) "Not opened in over 2 months" else "Not opened in ${(System.currentTimeMillis() - a.lastUsed) / 86_400_000L} days"
             gu.addView(appRow(a.pkg, "$days · ${SlowScan.size(a.total)}", a.system, true))
         }
-        page.column.addView(c.text("Apps you don't use can still wake up in the background and take memory. Removing them frees it for good.",
-            12f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = c.dp(2), l = c.dp(4), r = c.dp(4)))
 
         page.section("Using the most space")
         val gb = page.group()

@@ -141,7 +141,7 @@ object AppMenu {
             return false
         }
         if (!Apps.launch(a, e, force = force)) {
-            Toast.makeText(a, "Paused until ${ModeEngine.current.short} ends. Hold it to open anyway.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(a, "Paused until ${ModeEngine.current.short} ends", Toast.LENGTH_SHORT).show()
             return false
         }
         return true
@@ -226,12 +226,9 @@ class PinnedLayer(private val a: Activity, private val onClose: () -> Unit) {
 
     private fun build() {
         col.removeAllViews()
-        col.addView(a.text("Quick apps", 30f, Ui.TEXT, Ui.LIGHT).apply { letterSpacing = -0.02f }, lp().margins(l = a.dp(8)))
+        col.addView(a.text("Quick apps", 30f, Ui.TEXT, Ui.LIGHT).apply { letterSpacing = -0.02f }, lp().margins(l = a.dp(8), b = a.dp(18)))
         val pins = Pins.apps()
         val showing = if (pins.isEmpty()) Apps.top(8) else pins
-        val sub = if (pins.isEmpty()) "Your most used apps for now. Hold any app and tap \"Pin to Quick apps\" to choose your own."
-            else "Hold an app for its shortcuts. Swipe right to go back."
-        col.addView(a.text(sub, 13f, Ui.DIM).apply { setLineSpacing(0f, 1.3f) }, lp().margins(l = a.dp(8), t = a.dp(6), b = a.dp(18)))
 
         showing.chunked(4).forEach { rowApps ->
             val row = a.hbox()
@@ -288,7 +285,7 @@ class PinRequestActivity : Activity() {
         if (req != null && req.isValid && req.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT) {
             if (runCatching { req.accept() }.getOrDefault(false)) {
                 Pins.invalidate()
-                Toast.makeText(this, "Added. Find it on Quick apps (swipe left on Home) or in search.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Added to Quick apps", Toast.LENGTH_LONG).show()
             }
         }
         finish()

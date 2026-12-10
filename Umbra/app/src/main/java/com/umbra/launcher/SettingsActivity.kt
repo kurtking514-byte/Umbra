@@ -33,15 +33,15 @@ class SettingsActivity : Activity() {
         page.section("Setup")
         val g1 = page.group()
         val perms = listOf(Access.canSilence(), Access.canWriteSettings(), isHome(this)).count { it }
-        g1.addView(c.row("Permissions", if (perms == 3) "All allowed. No Developer options needed." else "$perms of 3 allowed. Tap to finish.") {
+        g1.addView(c.row("Permissions", if (perms == 3) "All allowed" else "$perms of 3 · tap to finish") {
             startActivity(Intent(this, SetupActivity::class.java))
         })
         g1.addView(c.divider())
         val shizuku = when (Shell.state()) {
-            Shell.State.READY -> "On. Every change happens by itself."
-            Shell.State.NO_PERMISSION -> "Shizuku is running, but Umbra isn't allowed yet"
-            Shell.State.NOT_RUNNING -> "Off. Optional; needs Developer options."
-            Shell.State.NOT_INSTALLED -> "Off. Optional; needs Developer options."
+            Shell.State.READY -> "On"
+            Shell.State.NO_PERMISSION -> "Not allowed yet"
+            Shell.State.NOT_RUNNING -> "Off"
+            Shell.State.NOT_INSTALLED -> "Off"
         }
         g1.addView(c.row("Extra power", shizuku) { startActivity(Intent(this, ExtraPowerActivity::class.java)) })
 
@@ -60,42 +60,40 @@ class SettingsActivity : Activity() {
         })
         g2.addView(c.divider())
         val lvl = App.prefs.getInt("survival_level", 15)
-        g2.addView(c.row("Survival when battery is low", "Turns on below $lvl% when not charging. Tap to change the level.",
+        g2.addView(c.row("Survival when battery is low", "Below $lvl%",
             c.toggle(App.prefs.getBoolean("auto_survival", true), Mode.SURVIVAL.color) { App.prefs.edit().putBoolean("auto_survival", it).apply() }) {
             val next = when (lvl) { 10 -> 15; 15 -> 20; 20 -> 25; else -> 10 }
             App.prefs.edit().putInt("survival_level", next).apply(); build()
         })
         g2.addView(c.divider())
-        g2.addView(c.row("Game mode when a game opens", "Back to your previous mode when you return home",
+        g2.addView(c.row("Game mode when a game opens", null,
             c.toggle(App.prefs.getBoolean("auto_game", true), Mode.GAME_PERF.color) { App.prefs.edit().putBoolean("auto_game", it).apply() }))
 
         page.section("Look")
         val gl = page.group()
         val poster = App.prefs.getString("home_style", "poster") == "poster"
-        gl.addView(c.row("Home look", if (poster) "Poster: big time at the bottom, tap the mode name for bubbles"
-            else "Classic: clock on the left, mode circle at the bottom"))
+        gl.addView(c.row("Home look", null))
         gl.addView(c.segmented(listOf("Poster", "Classic"), if (poster) 0 else 1) {
             App.prefs.edit().putString("home_style", if (it == 0) "poster" else "classic").apply(); build()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         if (poster) {
             gl.addView(c.divider())
-            gl.addView(c.row("App time on Home", "A circle showing how long you spent in your top apps today. Tap it for the next app, hold to set a daily limit.",
+            gl.addView(c.row("App time on Home", null,
                 c.toggle(AppTime.enabled(), Ui.TEXT) { App.prefs.edit().putBoolean("apptime_on", it).apply() }))
         }
         page.section("Home and search")
         val gh = page.group()
-        gh.addView(c.row("Quick apps", "Swipe left on Home. ${Pins.apps().size.let { if (it == 0) "Shows your most used apps until you pin some." else "$it pinned." }} Hold any app in search to pin it."))
+        gh.addView(c.row("Quick apps", Pins.apps().size.let { if (it == 0) "Swipe left on Home" else "$it pinned" }))
         gh.addView(c.divider())
         val hidden = Lists.hidden().size
-        gh.addView(c.row("Hidden apps", if (hidden == 0) "None. Hold an app in search to hide it." else "$hidden hidden from search and Quick apps. Tap to change.") {
+        gh.addView(c.row("Hidden apps", if (hidden == 0) "None" else "$hidden hidden") {
             startActivity(Intent(this, AppPickerActivity::class.java).putExtra("key", Lists.KEY_HIDDEN).putExtra("title", "Hidden apps"))
         })
         gh.addView(c.divider())
         val lockDetail = when {
             !Lock.enabled() -> "Off"
-            Shell.ready -> "Double-tap empty space on Home. Uses Extra power."
-            Lock.ready() -> "Double-tap empty space on Home."
-            else -> "Needs one switch in Accessibility. Tap to set up."
+            Lock.ready() || Shell.ready -> "On"
+            else -> "Tap to set up"
         }
         gh.addView(c.row("Double-tap to lock", lockDetail,
             c.toggle(Lock.enabled(), Ui.TEXT) { App.prefs.edit().putBoolean("dtap_lock", it).apply(); build() }) {
@@ -104,34 +102,33 @@ class SettingsActivity : Activity() {
 
         page.section("Speed")
         val gs = page.group()
-        gs.addView(c.row("Instant app opening", "Apps appear right away instead of zooming in slowly",
+        gs.addView(c.row("Instant app opening", null,
             c.toggle(App.prefs.getBoolean("fast_open", true), Ui.TEXT) { App.prefs.edit().putBoolean("fast_open", it).apply() }))
         gs.addView(c.divider())
-        gs.addView(c.row("Heat guard in games", if (Access.canWriteSettings()) "When the phone gets hot, dims the screen a little so games don't slow down. Puts it back after."
-            else "When the phone gets hot, tells you to dim the screen. Allow \"rotate and brightness\" in Permissions and it does it for you.",
+        gs.addView(c.row("Heat guard in games", "Dims the screen when the phone gets hot",
             c.toggle(HeatGuard.enabled(), Mode.GAME_PERF.color) { App.prefs.edit().putBoolean("heat_guard", it).apply(); HeatGuard.sync() }))
 
         page.section("Helpful")
         val g3 = page.group()
-        g3.addView(c.row("Cleaner", "See what's slowing your phone, and remove junk apps") {
+        g3.addView(c.row("Cleaner", null) {
             startActivity(Intent(this, CleanerActivity::class.java))
         })
 
         page.section("Backup")
         val gb = page.group()
-        gb.addView(c.row("Save settings to a file", "Modes, app lists, pins, sleep schedule. Keep it for a new phone or a reinstall.") {
+        gb.addView(c.row("Save settings to a file", null) {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json").putExtra(Intent.EXTRA_TITLE, "umbra-settings.json"), REQ_SAVE)
         })
         gb.addView(c.divider())
-        gb.addView(c.row("Load settings from a file", "Replaces your current choices with the saved ones.") {
+        gb.addView(c.row("Load settings from a file", null) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*"), REQ_LOAD)
         })
 
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.7", "A light home screen with modes. No Developer options needed."))
+        g4.addView(c.row("Umbra 0.8", null))
     }
 
     @Deprecated("Deprecated in Java")
@@ -176,11 +173,16 @@ class SetupActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        App.prefs.edit().putBoolean("setup_seen", true).apply()
-        page = Page(this, "Set up Umbra", "Three switches you allow once. No Developer options, so banking and e-wallet apps keep working.")
+        page = Page(this, "Set up Umbra", "Allow these once.")
     }
 
     private fun perms() = "${Access.canSilence()}${Access.canWriteSettings()}"
+
+    /** Only Done, Skip or Back count as finished. Becoming the home app can close this page; Home then opens it again. */
+    override fun finish() {
+        App.prefs.edit().putBoolean("setup_seen", true).apply()
+        super.finish()
+    }
 
     override fun onResume() {
         super.onResume()
@@ -200,35 +202,34 @@ class SetupActivity : Activity() {
         val done = listOf(home, silence, write).count { it }
         page.progress(done, 3)
 
-        page.step(1, "Make Umbra your home app", "So the Home button opens Umbra", home, "Choose") {
+        page.step(1, "Make Umbra your home app", null, home, "Choose") {
             val rm = getSystemService(RoleManager::class.java)
             try { startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 2) }
             catch (_: Exception) { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
         }
-        page.step(2, "Allow silencing", "Find Umbra in the list and switch it on. Lets modes turn on Do Not Disturb" +
-            (if (Access.hasModes) ", grayscale and dark screen." else "."), silence, "Open") {
+        page.step(2, "Allow silencing", "Find Umbra and switch it on", silence, "Open") {
             page.activity.startSafe(Access.silenceIntent())
         }
-        page.step(3, "Allow rotate and brightness", "Switch on \"Allow modifying system settings\". Lets Watch turn on auto-rotate and auto-brightness.", write, "Open") {
+        page.step(3, "Allow rotate and brightness", "Switch on \"Allow modifying system settings\"", write, "Open") {
             page.activity.startSafe(Access.writeSettingsIntent())
         }
-        if (!notify) page.step(4, "Notifications (optional)", "For \"Focus session done\" and the low-battery reminder", false, "Allow") {
+        if (!notify) page.step(4, "Notifications (optional)", null, false, "Allow") {
             if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 3)
         }
 
         val tip = c.vbox().apply {
             background = c.card(18, border = 0x664A3A10, top = 0x0DE0D0A6, bottom = 0x0DE0D0A6)
             setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
-            addView(c.text("Realme tip: in Umbra's battery settings choose \"Allow background activity\", or Realme may stop the sleep schedule.", 13f, Mode.SURVIVAL.color)
+            addView(c.text("Realme: set Umbra's battery to \"Allow background activity\".", 13f, Mode.SURVIVAL.color)
                 .apply { setLineSpacing(0f, 1.35f) })
-            addView(c.text("Open Umbra's battery settings", 13f, Ui.TEXT, Ui.MEDIUM).apply {
+            addView(c.text("Open battery settings", 13f, Ui.TEXT, Ui.MEDIUM).apply {
                 setPadding(0, c.dp(12), 0, c.dp(2))
                 pressable { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
             })
         }
         page.column.addView(tip, lp().margins(t = c.dp(10)))
 
-        page.column.addView(c.row("Extra power (optional)", "For people who keep Developer options on: makes every change automatic") {
+        page.column.addView(c.row("Extra power (optional)", null) {
             startActivity(Intent(this, ExtraPowerActivity::class.java))
         }.apply { background = c.card(20) }, lp().margins(t = c.dp(10)))
 
@@ -261,7 +262,7 @@ class ExtraPowerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        page = Page(this, "Extra power", "Optional. With Shizuku running, every mode change happens by itself, and the Cleaner can switch off any app.")
+        page = Page(this, "Extra power", "Optional. Makes every change automatic.")
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addBinderDeadListener(deadListener)
         Shizuku.addRequestPermissionResultListener(permListener)
@@ -287,20 +288,19 @@ class ExtraPowerActivity : Activity() {
         val warn = c.vbox().apply {
             background = c.card(18, border = 0x664A3A10, top = 0x0DE0D0A6, bottom = 0x0DE0D0A6)
             setPadding(c.dp(16), c.dp(14), c.dp(16), c.dp(14))
-            addView(c.text("Shizuku needs Developer options on. Some banking and e-wallet apps (like GCash) refuse to open while they're on. " +
-                "Without Extra power, Umbra still works: some changes become one tap instead.", 13f, Mode.SURVIVAL.color)
+            addView(c.text("Needs Developer options, which some banking apps (like GCash) refuse.", 13f, Mode.SURVIVAL.color)
                 .apply { setLineSpacing(0f, 1.35f) })
         }
         page.column.addView(warn, lp().margins(b = c.dp(12)))
 
         page.progress(listOf(installed, running, allowed).count { it }, 3)
-        page.step(1, "Install Shizuku", "Free, from the Play Store", installed, "Get it") {
+        page.step(1, "Install Shizuku", null, installed, "Get it") {
             openUri("market://details?id=${Shell.SHIZUKU_PKG}") || openUri("https://shizuku.rikka.app/download/")
         }
-        page.step(2, "Start Shizuku", "In Shizuku tap Pairing, then Start. It uses Wireless debugging. Do this again after each restart.", running, "Open") {
+        page.step(2, "Start Shizuku", "Pairing, then Start. Again after each restart.", running, "Open") {
             packageManager.getLaunchIntentForPackage(Shell.SHIZUKU_PKG)?.let { startActivity(it) }
         }
-        page.step(3, "Allow Umbra", "Tap Allow when Shizuku asks", allowed, "Allow") {
+        page.step(3, "Allow Umbra", null, allowed, "Allow") {
             if (Shell.alive()) Shizuku.requestPermission(1)
         }
     }
