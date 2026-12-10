@@ -99,6 +99,7 @@ class BubbleLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
     private var gameStep = false
     private var busy = false
     private var picked: Mode? = null
+    private var announcing: Boolean? = null
     private val momentRun = Runnable { picked?.let { showMoment(it) } }
     private val finishRun = Runnable { finish(fast = false) }
     var isOpen = false; private set
@@ -147,7 +148,8 @@ class BubbleLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
 
     fun open() {
         if (isOpen) return
-        isOpen = true; busy = false
+        isOpen = true; busy = false; announcing = null
+        view.setBackgroundColor(Ui.BG)
         view.alpha = 1f
         view.visibility = View.VISIBLE
         moment.visibility = View.GONE
@@ -183,7 +185,7 @@ class BubbleLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
 
     private fun show(spots: List<Spot>, animate: Boolean) {
         gameStep = spots === game
-        question.text = if (gameStep) "Game: how should it run?" else "How do you want your phone right now?"
+        question.text = if (gameStep) "Performance or casual?" else "Which mode?"
         foot.text = if (gameStep) "‹  All modes" else "Tap a bubble · hold one for its settings"
         foot.setTextColor(if (gameStep) Ui.DIM else Ui.FAINT)
         stopFloat()
@@ -242,27 +244,63 @@ class BubbleLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
         for (o in bubbles) if (o !== b) o.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(320).start()
         b.bringToFront()
         ValueAnimator.ofFloat(1f, 0f).apply { duration = 160; addUpdateListener { b.labelAlpha = it.animatedValue as Float }; start() }
-        val bx = b.x + b.width / 2f; val by = b.y + b.height / 2f
-        val far = max(hypot(bx, by), max(hypot(view.width - bx, by), max(hypot(bx, view.height - by), hypot(view.width - bx, view.height - by))))
-        val scale = far * 2.1f / b.d
-        b.animate().scaleX(scale).scaleY(scale).setStartDelay(0).setDuration(720)
-            .setInterpolator(PathInterpolator(0.7f, 0f, 0.2f, 1f)).start()
+        grow(b, b.x + b.width / 2f, b.y + b.height / 2f, delay = 0)
         picked = b.mode
         view.postDelayed(momentRun, 640)
+    }
+
+    /**
+     * Umbra switched mode by itself (a game closed, Sleep began or ended, low battery, "back to" pill):
+     * the same bubble rises from the mode name, fills the screen and shows the name, then Home.
+     */
+    fun announce(m: Mode, back: Boolean, cx: Float, cy: Float) {
+        if (isOpen) return
+        isOpen = true; busy = true; announcing = back
+        stopFloat()
+        view.alpha = 1f
+        view.visibility = View.VISIBLE
+        moment.visibility = View.GONE
+        head.alpha = 0f; foot.alpha = 0f
+        field.removeAllViews(); bubbles.clear()
+        view.setBackgroundColor(0)
+        val d = a.dpf(120)
+        val b = BubbleView(a, m, "", d, false)
+        val size = (d + 2 * b.pad).toInt()
+        field.addView(b, FrameLayout.LayoutParams(size, size).apply {
+            leftMargin = (cx - size / 2f).toInt(); topMargin = (cy - size / 2f).toInt()
+        })
+        b.alpha = 0f; b.scaleX = 0.2f; b.scaleY = 0.2f
+        b.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(OvershootInterpolator(1.2f)).withEndAction {
+            grow(b, cx, cy, delay = 60)
+        }.start()
+        picked = m
+        view.postDelayed(momentRun, 320 + 60 + 640)
+    }
+
+    private fun grow(b: BubbleView, bx: Float, by: Float, delay: Long) {
+        val far = max(hypot(bx, by), max(hypot(view.width - bx, by), max(hypot(bx, view.height - by), hypot(view.width - bx, view.height - by))))
+        val scale = far * 2.1f / b.d
+        b.animate().scaleX(scale).scaleY(scale).setStartDelay(delay).setDuration(720)
+            .setInterpolator(PathInterpolator(0.7f, 0f, 0.2f, 1f)).start()
     }
 
     private fun showMoment(m: Mode) {
         if (!isOpen) return
         moment.setBackgroundColor(m.color)
         momentName.text = if (m.isGame) "Game" else m.label
-        momentSub.text = if (m.isGame) "${m.short.uppercase()} · ON" else "MODE ON"
+        val back = announcing == true
+        momentSub.text = when {
+            back -> "BACK ON"
+            m.isGame -> "${m.short.uppercase()} · ON"
+            else -> "MODE ON"
+        }
         moment.alpha = 0f
         moment.visibility = View.VISIBLE
         moment.animate().alpha(1f).setDuration(160).start()
         momentName.alpha = 0f; momentName.scaleX = 0.92f; momentName.scaleY = 0.92f
         momentName.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(500).setInterpolator(Ui.EASE).start()
         momentSub.rise(150, 14, 600)
-        onPick(m)
+        if (announcing == null) onPick(m)
         view.postDelayed(finishRun, 1150)
     }
 
@@ -277,7 +315,9 @@ class BubbleLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
             moment.visibility = View.GONE
             head.alpha = 1f; foot.alpha = 1f
             field.removeAllViews(); bubbles.clear()
+            view.setBackgroundColor(Ui.BG)
         }.start()
+        announcing = null
         onDone()
     }
 

@@ -68,7 +68,8 @@ class HomeActivity : Activity() {
     private var shownMode: Mode? = null
     private var charging = false
     private var backCallback: Any? = null
-    private val onModeChange: () -> Unit = { renderMode(animate = true) }
+    private val onModeChange: () -> Unit = { val before = shownMode; renderMode(animate = true); announce(before) }
+    private var pickedMode: Mode? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,7 +80,7 @@ class HomeActivity : Activity() {
         search = SearchLayer(this) { closeLayers() }
         picker = PickerLayer(this, onPick = { m -> closeLayers(); ModeEngine.switchTo(m) }, onClose = { closeLayers() })
         pinned = PinnedLayer(this) { closeLayers() }
-        bubbles = BubbleLayer(this, onPick = { m -> ModeEngine.switchTo(m) }, onDone = { watchBack(false) })
+        bubbles = BubbleLayer(this, onPick = { m -> pickedMode = m; ModeEngine.switchTo(m) }, onDone = { watchBack(false) })
         glow?.let { g ->
             root.addView(g, FrameLayout.LayoutParams(GLOW_W(), dp(640), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = -dp(56) })
         }
@@ -283,6 +284,24 @@ class HomeActivity : Activity() {
     }
 
     /**
+     * The mode changed without the bubble picker (a game closed, Sleep started or ended, low battery, the "back to" pill):
+     * play the same bubble moment, rising from the mode name. Poster look only.
+     */
+    private fun announce(before: Mode?) {
+        val m = ModeEngine.current
+        if (before == null || before == m || !poster) return
+        if (pickedMode == m) { pickedMode = null; return }
+        pickedMode = null
+        if (search.isOpen || pinned.isOpen) return
+        val name = modeName ?: return
+        val at = IntArray(2); val base = IntArray(2)
+        name.getLocationInWindow(at); bubbles.view.getLocationInWindow(base)
+        val cx = at[0] - base[0] + dpf(60); val cy = at[1] - base[1] + name.height / 2f
+        bubbles.announce(m, back = ModeEngine.reason == Reason.MANUAL, cx = cx, cy = cy)
+        watchBack(true)
+    }
+
+    /**
      * "Finish up" row: things Android doesn't let Umbra switch by itself. One tap opens the right Android page;
      * each pill disappears once it's done. Hold the title to dismiss them all.
      */
@@ -387,7 +406,9 @@ class HomeActivity : Activity() {
         ModeEngine.listen(onModeChange)
         ModeEngine.onHomeShown()
         checkNewPermissions()
+        val before = shownMode
         renderMode(animate = false)
+        announce(before)
         if (!search.isOpen && !picker.isOpen) circle?.turn()
         if (appTime?.view?.parent != null) appTime?.refresh()
     }
