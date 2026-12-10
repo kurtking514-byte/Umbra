@@ -72,6 +72,8 @@ class HomeActivity : Activity() {
     private val onModeChange: () -> Unit = { val before = shownMode; renderMode(animate = true); announce(before) }
     private var pickedMode: Mode? = null
     private var appsSlot: FrameLayout? = null
+    private var appsShown: List<String>? = null
+    private var todosShown: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -299,6 +301,9 @@ class HomeActivity : Activity() {
      */
     private fun renderTodos() {
         val items = Todo.open()
+        val key = ModeEngine.current.name + items.joinToString()
+        if (key == todosShown) return
+        todosShown = key
         todoBox.removeAllViews()
         if (items.isEmpty()) { todoBox.visibility = View.GONE; return }
         todoBox.visibility = View.VISIBLE
@@ -388,6 +393,9 @@ class HomeActivity : Activity() {
     /** Only the app row is rebuilt when you come back (most-used order changes); the panel above keeps running. */
     private fun fillApps(m: Mode, apps: List<AppEntry> = modeAppList(m)) {
         val slot = appsSlot ?: return
+        val keys = apps.map { it.key }
+        if (keys == appsShown && slot.childCount > 0) return
+        appsShown = keys; Apps.homeKeys = keys
         slot.removeAllViews()
         if (apps.isEmpty()) return
         val below = (slot.parent as? ViewGroup)?.indexOfChild(slot) ?: 0
@@ -446,10 +454,19 @@ class HomeActivity : Activity() {
         search.hideKeyboard()
     }
 
-    /** Back on Home from an app: the glow drifts in again (a few seconds, then still). */
+    /** Back on Home from an app: everything is shown as it was, at once. Only the app row updates, and only if its order changed. */
     override fun onRestart() {
         super.onRestart()
-        shownMode?.let { paintGlow(it, animate = true); if (it == ModeEngine.current) fillApps(it) }
+        settleGlow()
+        shownMode?.let { if (it == ModeEngine.current) fillApps(it) }
+    }
+
+    /** Ends a halo drift that was cut short by opening an app, so the halo is fully there on return. */
+    private fun settleGlow() {
+        val g = glow ?: return
+        g.animate().cancel()
+        g.alpha = 1f; g.translationX = 0f; g.translationY = 0f; g.scaleX = 1f; g.scaleY = 1f
+        g.setLayerType(View.LAYER_TYPE_NONE, null)
     }
 
     override fun onStop() {
@@ -469,11 +486,6 @@ class HomeActivity : Activity() {
         return listOfNotNull(circle, todoBox, extras, backPill, hint, modeLabel, modeRow).none { v ->
             v.visibility == View.VISIBLE && v.getGlobalVisibleRect(r) && r.contains(e.rawX.toInt(), e.rawY.toInt())
         }
-    }
-
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_UI_HIDDEN) Apps.trimIcons()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

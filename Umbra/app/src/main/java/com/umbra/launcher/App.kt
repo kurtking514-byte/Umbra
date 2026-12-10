@@ -63,7 +63,9 @@ class App : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_UI_HIDDEN) Apps.trimIcons()
+        // Leaving Home: keep only Home's own icons. Android is short on memory: drop them all.
+        if (level >= TRIM_MEMORY_BACKGROUND) Apps.trimIcons()
+        else if (level >= TRIM_MEMORY_UI_HIDDEN) Apps.trimIcons(keepHome = true)
     }
 
     private fun freezeOnScreenOff() {

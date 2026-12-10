@@ -108,7 +108,14 @@ object Apps {
     fun reload() = refresh(null)
 
     /** Android is short on memory: drop the icon pictures (they reload when search opens). */
-    fun trimIcons() { iconCache.evictAll(); Pins.invalidate() }
+    /** The icons on Home right now. Kept when you leave Home (about 100 KB each), so Home comes back already drawn. */
+    @Volatile var homeKeys: List<String> = emptyList()
+
+    fun trimIcons(keepHome: Boolean = false) {
+        val kept = if (keepHome) homeKeys.mapNotNull { k -> iconCache.get(k)?.let { k to it } } else emptyList()
+        iconCache.evictAll(); Pins.invalidate()
+        kept.forEach { (k, b) -> iconCache.put(k, b) }
+    }
 
     fun count(e: AppEntry): Int = counts.getInt(e.key, 0)
 
