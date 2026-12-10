@@ -83,6 +83,12 @@ class SettingsActivity : Activity() {
             App.prefs.edit().putString("picker_style", if (it == 0) "bubbles" else "bento").apply()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         gl.addView(c.divider())
+        gl.addView(c.row("Apps on Home", null))
+        val homeApps = listOf("all", "games", "off")
+        gl.addView(c.segmented(listOf("All modes", "Games only", "Off"), homeApps.indexOf(App.prefs.getString("home_apps", "all")).coerceAtLeast(0)) {
+            App.prefs.edit().putString("home_apps", homeApps[it]).apply()
+        }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
+        gl.addView(c.divider())
         gl.addView(c.row("App pages", "Swipe left on Home"))
         val az = App.prefs.getString("pages_sort", "groups") == "az"
         gl.addView(c.segmented(listOf("Groups", "A to Z"), if (az) 1 else 0) {

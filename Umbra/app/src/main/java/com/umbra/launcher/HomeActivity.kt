@@ -170,7 +170,8 @@ class HomeActivity : Activity() {
     }
 
     /** What the Home look depends on: if it changes in Settings, Home rebuilds itself. */
-    private fun lookKey() = App.prefs.getString("home_style", "poster") + "/" + AppTime.enabled() + "/" + App.prefs.getString("halo", "strong")
+    private fun lookKey() = App.prefs.getString("home_style", "poster") + "/" + AppTime.enabled() + "/" + App.prefs.getString("halo", "strong") +
+        "/" + App.prefs.getString("home_apps", "all")
 
 
     /**
@@ -388,7 +389,12 @@ class HomeActivity : Activity() {
         clock?.setCompact(extras.childCount > 0)
     }
 
-    private fun modeAppList(m: Mode): List<AppEntry> = if (Apps.list.isEmpty()) emptyList() else ModeApps.forMode(m)
+    /** Settings → Look → Apps on Home: in every mode, only in Game, or never. */
+    private fun modeAppList(m: Mode): List<AppEntry> {
+        val show = App.prefs.getString("home_apps", "all")
+        if (Apps.list.isEmpty() || show == "off" || (show == "games" && !m.isGame)) return emptyList()
+        return ModeApps.forMode(m)
+    }
 
     /** Only the app row is rebuilt when you come back (most-used order changes); the panel above keeps running. */
     private fun fillApps(m: Mode, apps: List<AppEntry> = modeAppList(m)) {
