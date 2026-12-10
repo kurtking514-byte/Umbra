@@ -179,7 +179,7 @@ class HomeActivity : Activity() {
 
     /** What the Home look depends on: if it changes in Settings, Home rebuilds itself. */
     private fun lookKey() = App.prefs.getString("home_style", "poster") + "/" + AppTime.enabled() + "/" + App.prefs.getString("halo", "strong") +
-        "/" + App.prefs.getString("home_apps", "all")
+        "/" + App.prefs.getString("home_apps", "all") + "/" + IconLook.shape() + IconLook.style()
 
 
     /**

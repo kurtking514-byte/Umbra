@@ -83,6 +83,15 @@ class SettingsActivity : Activity() {
             App.prefs.edit().putString("picker_style", if (it == 0) "bubbles" else "bento").apply()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         gl.addView(c.divider())
+        gl.addView(c.row("Icons", null))
+        val shapes = listOf("box", "circle"); val styles = listOf("default", "dark", "clear", "tinted")
+        gl.addView(c.segmented(listOf("Box", "Circle"), shapes.indexOf(IconLook.shape()).coerceAtLeast(0)) {
+            App.prefs.edit().putString("icon_shape", shapes[it]).apply()
+        }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(8)))
+        gl.addView(c.segmented(listOf("Default", "Dark", "Clear", "Tinted"), styles.indexOf(IconLook.style()).coerceAtLeast(0)) {
+            App.prefs.edit().putString("icon_style", styles[it]).apply()
+        }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
+        gl.addView(c.divider())
         gl.addView(c.row("Apps on Home", null))
         val homeApps = listOf("all", "games", "off")
         gl.addView(c.segmented(listOf("All modes", "Games only", "Off"), homeApps.indexOf(App.prefs.getString("home_apps", "all")).coerceAtLeast(0)) {
