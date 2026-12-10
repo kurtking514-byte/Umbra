@@ -64,6 +64,7 @@ class HomeActivity : Activity() {
     private var modeBlurb: TextView? = null
     private var appTime: AppTimeCard? = null
     private lateinit var pinned: PinnedLayer
+    private lateinit var widgets: WidgetLayer
     private lateinit var hint: View
     private lateinit var gestures: GestureDetector
     private var shownMode: Mode? = null
@@ -84,18 +85,21 @@ class HomeActivity : Activity() {
         search = SearchLayer(this) { closeLayers() }
         picker = PickerLayer(this, onPick = { m -> closeLayers(); ModeEngine.switchTo(m) }, onClose = { closeLayers() })
         pinned = PinnedLayer(this) { closeLayers() }
+        widgets = WidgetLayer(this) { closeLayers() }
         bubbles = BubbleLayer(this, onPick = { m -> pickedMode = m; ModeEngine.switchTo(m) }, onDone = { watchBack(false) })
         glow?.let { g ->
             root.addView(g, FrameLayout.LayoutParams(MATCH, MATCH))
         }
         root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(pinned.view, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(widgets.view, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(search.view, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(picker.view, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(bubbles.view, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
         edgeToEdge(home, extraTop = dp(14), extraBottom = dp(18))
         edgeToEdge(pinned.view, extraTop = dp(8))
+        edgeToEdge(widgets.view, extraTop = dp(8))
         edgeToEdge(search.view, extraTop = dp(8), imeAware = true)
         edgeToEdge(picker.view, extraBottom = dp(12))
 
@@ -106,9 +110,13 @@ class HomeActivity : Activity() {
                     if (sideways && vx > 0) { closeLayers(); return true }
                     return false
                 }
-                if (sideways) {
-                    if (vx < 0) { openPinned(); return true }
+                if (widgets.isOpen) {
+                    if (sideways && vx < 0) { closeLayers(); return true }
                     return false
+                }
+                if (sideways) {
+                    if (vx < 0) openPinned() else openWidgets()
+                    return true
                 }
                 if (abs(vy) < dpf(500)) return false
                 if (vy < 0) openSearch() else expandNotifications()
@@ -116,7 +124,7 @@ class HomeActivity : Activity() {
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (pinned.isOpen || !onEmptySpace(e)) return false
+                if (pinned.isOpen || widgets.isOpen || !onEmptySpace(e)) return false
                 Lock.lock(this@HomeActivity)
                 return true
             }
@@ -155,7 +163,7 @@ class HomeActivity : Activity() {
             minimumHeight = dp(44)
             gravity = Gravity.CENTER
             addView(icon(R.drawable.ic_up, Ui.FAINT, 0).apply { layoutParams = LinearLayout.LayoutParams(dp(22), dp(12)) })
-            addView(text("Swipe up to search · left for apps", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = dp(4)))
+            addView(text("Swipe up to search · left for apps · right for widgets", 12f, Ui.FAINT), lp(WRAP, WRAP).margins(t = dp(4)))
             contentDescription = "Search apps"
             pressable { openSearch() }
         }
@@ -220,7 +228,7 @@ class HomeActivity : Activity() {
         home.addView(modeRow, lp().margins(t = dp(6)))
         modeBlurb = text("", 12f, Ui.DIM)
         home.addView(modeBlurb, lp())
-        hint = text("Swipe up to search · left for apps", 11f, Ui.FAINT).apply {
+        hint = text("Swipe up to search · left for apps · right for widgets", 11f, Ui.FAINT).apply {
             minHeight = dp(40); gravity = Gravity.CENTER_VERTICAL
             contentDescription = "Search apps"
             pressable { openSearch() }
@@ -508,6 +516,20 @@ class HomeActivity : Activity() {
         watchBack(true)
     }
 
+    private fun openWidgets() {
+        if (widgets.isOpen) return
+        search.close(false); picker.close(false); bubbles.close(false); pinned.close(false)
+        widgets.open()
+        watchBack(true)
+    }
+
+    /** A widget's "allow" or setup screen finished. */
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (widgets.onResult(requestCode, resultCode == RESULT_OK)) { if (widgets.isOpen) watchBack(true); return }
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+    }
+
     private fun openPinned() {
         if (pinned.isOpen) return
         search.close(false); picker.close(false); bubbles.close(false)
@@ -528,6 +550,7 @@ class HomeActivity : Activity() {
         picker.close(animate)
         bubbles.close(animate)
         pinned.close(animate)
+        widgets.close(animate)
         watchBack(false)
     }
 
@@ -535,7 +558,8 @@ class HomeActivity : Activity() {
     override fun onBackPressed() {
         if (bubbles.isOpen && bubbles.back()) return
         if (pinned.isOpen && pinned.back()) return
-        if (search.isOpen || picker.isOpen || pinned.isOpen || bubbles.isOpen) closeLayers()
+        if (widgets.isOpen && widgets.back()) return
+        if (search.isOpen || picker.isOpen || pinned.isOpen || bubbles.isOpen || widgets.isOpen) closeLayers()
     }
 
     /** Android 13+ handles Back with callbacks; listen only while a layer is open. */
@@ -545,7 +569,7 @@ class HomeActivity : Activity() {
         (backCallback as? OnBackInvokedCallback)?.let { d.unregisterOnBackInvokedCallback(it) }
         backCallback = null
         if (on) {
-            val cb = OnBackInvokedCallback { if (!(bubbles.isOpen && bubbles.back()) && !(pinned.isOpen && pinned.back())) closeLayers() }
+            val cb = OnBackInvokedCallback { if (!(bubbles.isOpen && bubbles.back()) && !(pinned.isOpen && pinned.back()) && !(widgets.isOpen && widgets.back())) closeLayers() }
             d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
             backCallback = cb
         }
