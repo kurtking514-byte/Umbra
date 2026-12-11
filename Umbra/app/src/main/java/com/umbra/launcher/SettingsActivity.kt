@@ -161,7 +161,7 @@ class SettingsActivity : Activity() {
 
         page.section("About")
         val g4 = page.group()
-        g4.addView(c.row("Umbra 0.9.1", null))
+        g4.addView(c.row("Umbra 0.9.2", null))
     }
 
     @Deprecated("Deprecated in Java")
