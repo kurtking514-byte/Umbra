@@ -21,10 +21,10 @@ enum class Mode(val key: String, val label: String, val short: String, val color
                 Tweak.ANIM_OFF to true, Tweak.DND_PRIORITY to true, Tweak.GAME_PERFORMANCE to true)
             GAME_CASUAL -> listOf(Tweak.SAVER_ON to true, Tweak.HZ_60 to true, Tweak.BLOCK_BACKGROUND to true,
                 Tweak.GAME_BATTERY to true, Tweak.DND_PRIORITY to false)
-            WATCH -> listOf(Tweak.DND_PRIORITY to true, Tweak.ROTATE_ON to true, Tweak.BRIGHT_AUTO to true, Tweak.HZ_60 to true, Tweak.BLOCK_BACKGROUND to true)
-            STUDY -> listOf(Tweak.PAUSE_DISTRACTING to true, Tweak.DND_PRIORITY to true, Tweak.GRAYSCALE to false)
+            WATCH -> listOf(Tweak.DND_PRIORITY to true, Tweak.ROTATE_ON to true, Tweak.HZ_60 to true, Tweak.BLOCK_BACKGROUND to true)
+            STUDY -> listOf(Tweak.PAUSE_DISTRACTING to true, Tweak.DND_PRIORITY to true)
             TRAVEL -> listOf(Tweak.LOCATION_ON to true, Tweak.SAVER_ON to true)
-            SLEEP -> listOf(Tweak.DND_ALARMS to true, Tweak.GRAYSCALE to true, Tweak.DARK to true, Tweak.WIFI_OFF to true, Tweak.DATA_OFF to true)
+            SLEEP -> listOf(Tweak.DND_ALARMS to true, Tweak.DARK to true, Tweak.WIFI_OFF to true, Tweak.DATA_OFF to true)
             SURVIVAL -> listOf(Tweak.ONLY_ESSENTIALS to true, Tweak.SAVER_ON to true, Tweak.HZ_60 to true,
                 Tweak.ANIM_OFF to true, Tweak.KILL_BACKGROUND to true, Tweak.BT_OFF to false)
         }

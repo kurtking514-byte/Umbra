@@ -243,7 +243,7 @@ class SetupActivity : Activity() {
         page.step(2, "Allow silencing", "Find Umbra and switch it on", silence, "Open") {
             page.activity.startSafe(Access.silenceIntent())
         }
-        page.step(3, "Allow rotate and brightness", "Switch on \"Allow modifying system settings\"", write, "Open") {
+        page.step(3, "Allow auto-rotate", "Switch on \"Allow modifying system settings\"", write, "Open") {
             page.activity.startSafe(Access.writeSettingsIntent())
         }
         if (!notify) page.step(4, "Notifications (optional)", null, false, "Allow") {

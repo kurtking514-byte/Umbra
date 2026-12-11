@@ -19,7 +19,7 @@ import android.annotation.TargetApi
 /**
  * What Umbra can do with normal permissions (no Developer options, no Shizuku):
  * - Do Not Disturb access: silence and, on Android 15+, Android "Modes" with grayscale and dark screen.
- * - Modify system settings: auto-rotate and auto-brightness.
+ * - Modify system settings: auto-rotate.
  * Everything else becomes a one-tap item (see [Todo]).
  */
 object Access {
@@ -184,7 +184,7 @@ object Todo {
         "HZ:60" -> "60 Hz screen"
         "HZ:back" -> "Refresh rate back"
         "PERM_DND:1" -> "Allow silencing"
-        "PERM_WRITE:1" -> "Allow rotate and brightness"
+        "PERM_WRITE:1" -> "Allow auto-rotate"
         else -> item
     }
 
