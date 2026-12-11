@@ -203,6 +203,11 @@ object Apps {
         }
     }
 
+    /** The app's own icon, unstyled (call off the main thread). */
+    fun rawIcon(e: AppEntry): Drawable? = runCatching {
+        la.resolveActivity(Intent(Intent.ACTION_MAIN).setClassName(e.pkg, e.cls), e.user).getIcon(0)
+    }.getOrNull()
+
     fun iconBitmap(d: Drawable, size: Int): Bitmap {
         if (d is BitmapDrawable && d.bitmap.width == size) return d.bitmap
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

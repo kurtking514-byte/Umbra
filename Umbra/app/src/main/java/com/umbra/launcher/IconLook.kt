@@ -29,8 +29,8 @@ object IconLook {
     /** Changes whenever drawn icons would look different, so the icon cache knows to start over. */
     fun key(): String = shape() + "/" + style() + if (style() == "tinted") "/" + tint() else ""
 
-    fun draw(d: Drawable, size: Int): Bitmap {
-        val style = style()
+    /** [shape] and [style] default to the saved choice; Settings passes others to draw its little previews. */
+    fun draw(d: Drawable, size: Int, shape: String = shape(), style: String = style()): Bitmap {
         val s = size.toFloat()
         val content = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(content)
@@ -62,7 +62,7 @@ object IconLook {
 
         // 3. cut to the shape with smooth edges, plus a hairline for the see-through styles
         val path = Path().apply {
-            if (shape() == "circle") addCircle(s / 2, s / 2, s / 2, Path.Direction.CW)
+            if (shape == "circle") addCircle(s / 2, s / 2, s / 2, Path.Direction.CW)
             else addRoundRect(0f, 0f, s, s, s * 0.26f, s * 0.26f, Path.Direction.CW)
         }
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -73,7 +73,7 @@ object IconLook {
         if (edge != 0) {
             val w = s / 52f
             val inner = Path().apply {
-                if (shape() == "circle") addCircle(s / 2, s / 2, s / 2 - w / 2, Path.Direction.CW)
+                if (shape == "circle") addCircle(s / 2, s / 2, s / 2 - w / 2, Path.Direction.CW)
                 else addRoundRect(w / 2, w / 2, s - w / 2, s - w / 2, s * 0.26f, s * 0.26f, Path.Direction.CW)
             }
             oc.drawPath(inner, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE; strokeWidth = w; color = edge })

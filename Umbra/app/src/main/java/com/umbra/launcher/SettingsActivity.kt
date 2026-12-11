@@ -73,41 +73,41 @@ class SettingsActivity : Activity() {
         val gl = page.group()
         val poster = App.prefs.getString("home_style", "poster") == "poster"
         gl.addView(c.row("Home look", null))
-        gl.addView(c.segmented(listOf("Poster", "Classic"), if (poster) 0 else 1) {
+        gl.addView(c.pictureChoice(listOf("Poster", "Classic"), if (poster) 0 else 1, 110, { LookPics.home(this, it == 0) }) {
             App.prefs.edit().putString("home_style", if (it == 0) "poster" else "classic").apply(); build()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         gl.addView(c.divider())
         gl.addView(c.row("Mode picker", null))
         val bubbles = (App.prefs.getString("picker_style", null) ?: if (poster) "bubbles" else "bento") == "bubbles"
-        gl.addView(c.segmented(listOf("Bubbles", "Bento"), if (bubbles) 0 else 1) {
+        gl.addView(c.pictureChoice(listOf("Bubbles", "Bento"), if (bubbles) 0 else 1, 90, { LookPics.picker(this, it == 0) }) {
             App.prefs.edit().putString("picker_style", if (it == 0) "bubbles" else "bento").apply()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         gl.addView(c.divider())
         gl.addView(c.row("Icons", null))
         val shapes = listOf("box", "circle"); val styles = listOf("default", "dark", "clear", "tinted")
-        gl.addView(c.segmented(listOf("Box", "Circle"), shapes.indexOf(IconLook.shape()).coerceAtLeast(0)) {
-            App.prefs.edit().putString("icon_shape", shapes[it]).apply()
+        gl.addView(c.pictureChoice(listOf("Box", "Circle"), shapes.indexOf(IconLook.shape()).coerceAtLeast(0), 56, { LookPics.icons(this, shapes[it], IconLook.style(), 3) }) {
+            App.prefs.edit().putString("icon_shape", shapes[it]).apply(); build()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(8)))
-        gl.addView(c.segmented(listOf("Default", "Dark", "Clear", "Tinted"), styles.indexOf(IconLook.style()).coerceAtLeast(0)) {
-            App.prefs.edit().putString("icon_style", styles[it]).apply()
+        gl.addView(c.pictureChoice(listOf("Default", "Dark", "Clear", "Tinted"), styles.indexOf(IconLook.style()).coerceAtLeast(0), 56, { LookPics.icons(this, IconLook.shape(), styles[it], 2) }) {
+            App.prefs.edit().putString("icon_style", styles[it]).apply(); build()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         gl.addView(c.divider())
         gl.addView(c.row("Apps on Home", null))
         val homeApps = listOf("all", "games", "off")
-        gl.addView(c.segmented(listOf("All modes", "Games only", "Off"), homeApps.indexOf(App.prefs.getString("home_apps", "all")).coerceAtLeast(0)) {
+        gl.addView(c.pictureChoice(listOf("All modes", "Games only", "Off"), homeApps.indexOf(App.prefs.getString("home_apps", "all")).coerceAtLeast(0), 90, { LookPics.homeApps(this, it) }) {
             App.prefs.edit().putString("home_apps", homeApps[it]).apply()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         gl.addView(c.divider())
         gl.addView(c.row("App pages", "Swipe left on Home"))
         val az = App.prefs.getString("pages_sort", "groups") == "az"
-        gl.addView(c.segmented(listOf("Groups", "A to Z"), if (az) 1 else 0) {
+        gl.addView(c.pictureChoice(listOf("Groups", "A to Z"), if (az) 1 else 0, 90, { LookPics.pages(this, it == 0) }) {
             App.prefs.edit().putString("pages_sort", if (it == 1) "az" else "groups").apply()
         }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
         if (poster) {
             gl.addView(c.divider())
             gl.addView(c.row("Halo", null))
             val halo = listOf("strong", "soft", "off").indexOf(App.prefs.getString("halo", "strong")).coerceAtLeast(0)
-            gl.addView(c.segmented(listOf("Strong", "Soft", "Off"), halo) {
+            gl.addView(c.pictureChoice(listOf("Strong", "Soft", "Off"), halo, 110, { LookPics.halo(this, listOf("strong", "soft", "off")[it]) }) {
                 App.prefs.edit().putString("halo", listOf("strong", "soft", "off")[it]).apply()
             }, lp().margins(l = c.dp(14), r = c.dp(14), b = c.dp(14)))
             gl.addView(c.divider())
