@@ -159,11 +159,9 @@ object ModeEngine {
                 .onFailure { android.util.Log.w("Umbra", "silence failed", it) }.getOrNull()?.let { undo += it }
             else Todo.add("PERM_DND:1")
         }
-        if (Tweak.ROTATE_ON in on || Tweak.BRIGHT_AUTO in on) {
-            if (Access.canWriteSettings()) {
-                if (Tweak.ROTATE_ON in on) Access.putSystem(Settings.System.ACCELEROMETER_ROTATION, 1)?.let { undo += it }
-                if (Tweak.BRIGHT_AUTO in on) Access.putSystem(Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)?.let { undo += it }
-            } else Todo.add("PERM_WRITE:1")
+        if (Tweak.ROTATE_ON in on) {
+            if (Access.canWriteSettings()) Access.putSystem(Settings.System.ACCELEROMETER_ROTATION, 1)?.let { undo += it }
+            else Todo.add("PERM_WRITE:1")
         }
         save()
 
@@ -248,7 +246,6 @@ object ModeEngine {
             Tweak.DND_PRIORITY -> dnd("priority", undo)
             Tweak.DND_ALARMS -> dnd("alarms", undo)
             Tweak.ROTATE_ON -> setting("system", "accelerometer_rotation", "1", undo)
-            Tweak.BRIGHT_AUTO -> setting("system", "screen_brightness_mode", "1", undo)
             Tweak.GRAYSCALE -> {
                 setting("secure", "accessibility_display_daltonizer", "0", undo)
                 setting("secure", "accessibility_display_daltonizer_enabled", "1", undo)

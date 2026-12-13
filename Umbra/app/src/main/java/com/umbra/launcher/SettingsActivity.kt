@@ -137,9 +137,6 @@ class SettingsActivity : Activity() {
         val gs = page.group()
         gs.addView(c.row("Instant app opening", null,
             c.toggle(App.prefs.getBoolean("fast_open", true), Ui.TEXT) { App.prefs.edit().putBoolean("fast_open", it).apply() }))
-        gs.addView(c.divider())
-        gs.addView(c.row("Heat guard in games", "Dims the screen when the phone gets hot",
-            c.toggle(HeatGuard.enabled(), Mode.GAME_PERF.color) { App.prefs.edit().putBoolean("heat_guard", it).apply(); HeatGuard.sync() }))
 
         page.section("Helpful")
         val g3 = page.group()

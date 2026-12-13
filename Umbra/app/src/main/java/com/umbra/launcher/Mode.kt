@@ -55,7 +55,6 @@ enum class Tweak(val label: String, val detail: String, val route: Route) {
     DND_PRIORITY("Do Not Disturb", "Calls, messages and alarms still come through; other apps go quiet", Route.AUTO),
     DND_ALARMS("Silent except alarms", "Nothing rings or buzzes except alarms", Route.AUTO),
     ROTATE_ON("Auto-rotate on", "Turn the phone for full screen", Route.AUTO),
-    BRIGHT_AUTO("Auto-brightness on", "The screen follows the light in the room", Route.AUTO),
     GRAYSCALE("Grayscale screen", "Colors off; makes the phone less tempting", Route.AUTO),
     DARK("Dark screen", "Dark theme for apps that support it", Route.AUTO),
     LOCATION_ON("Location on", "For maps and photos", Route.TAP),
