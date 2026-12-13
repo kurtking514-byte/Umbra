@@ -955,7 +955,7 @@ class PickerLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
 
     private fun buildGrid() {
         grid.removeAllViews()
-        grid.addView(header("Modes", null, null))
+        grid.addView(header("Modes", "Hold one for its settings", null))
         val cur = ModeEngine.current
         grid.addView(modeTile(Mode.DAILY, cur == Mode.DAILY, wide = true) { onPick(Mode.DAILY) }, lp().margins(b = a.dp(8)))
         val pairs = listOf(Mode.GAME_PERF to Mode.WATCH, Mode.STUDY to Mode.TRAVEL, Mode.SLEEP to Mode.SURVIVAL)
@@ -983,9 +983,15 @@ class PickerLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
         if (wide) t.addView(texts, lp(0, WRAP, 1f).margins(l = a.dp(14)))
         else { t.addView(View(a), lp(1, 0, 1f)); t.addView(texts, lp()) }
         if (wide && active) t.addView(a.text("On", 12f, m.color, Ui.MEDIUM))
-        t.pressable { onClick() }
+        t.pressable(onLong = { settingsFor(m) }) { onClick() }
         t.contentDescription = if (gameTile) "Game mode, choose performance or casual" else "${m.label} mode${if (active) ", on now" else ""}"
         return t
+    }
+
+    /** Same as the bubbles: hold Daily for Umbra's settings, any other mode for that mode's settings. */
+    private fun settingsFor(m: Mode) {
+        if (m == Mode.DAILY) a.startActivity(Intent(a, SettingsActivity::class.java))
+        else a.startActivity(Intent(a, ModeSettingsActivity::class.java).putExtra("mode", m.key))
     }
 
     private fun showGrid() {
@@ -1008,7 +1014,7 @@ class PickerLayer(private val a: Activity, private val onPick: (Mode) -> Unit, p
                 addView(a.text(m.blurb, 13f, Ui.DIM), lp().margins(t = a.dp(6)))
                 val on = m.tweaks.filter { m.isOn(it.first) }.joinToString(" · ") { it.first.label }
                 addView(a.text(on, 12f, Ui.FAINT).apply { setLineSpacing(0f, 1.3f) }, lp().margins(t = a.dp(10)))
-                pressable(0.97f) { onPick(m) }
+                pressable(0.97f, onLong = { settingsFor(m) }) { onPick(m) }
             }
             gamePanel.addView(c, lp().margins(b = a.dp(8)))
         }
