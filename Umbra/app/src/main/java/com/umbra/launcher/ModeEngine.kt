@@ -110,6 +110,9 @@ object ModeEngine {
 
     // ---- undoing ----
 
+    /** Runs [work] once any mode change already asked for has finished. */
+    fun afterModes(work: () -> Unit) = worker.execute { if (Shell.ready) retryPendingNow(); work() }
+
     private fun restoreAll() {
         val undo = prefs.getString("undo", "").orEmpty().lines().filter { it.isNotBlank() }.reversed()
         val shell = ArrayList<String>()

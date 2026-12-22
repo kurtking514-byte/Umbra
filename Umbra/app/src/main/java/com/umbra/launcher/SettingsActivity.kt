@@ -143,6 +143,10 @@ class SettingsActivity : Activity() {
         g3.addView(c.row("Cleaner", null) {
             startActivity(Intent(this, CleanerActivity::class.java))
         })
+        g3.addView(c.divider())
+        g3.addView(c.row("Undo everything", null) {
+            startActivity(Intent(this, UndoActivity::class.java))
+        })
 
         page.section("Backup")
         val gb = page.group()

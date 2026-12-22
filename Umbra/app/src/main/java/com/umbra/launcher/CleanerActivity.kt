@@ -339,19 +339,7 @@ class CleanerActivity : Activity() {
             build(); return
         }
         App.bg.execute {
-            val cmds = ArrayList<String>()
-            for (e in log()) {
-                val pkg = e.substringAfter(':')
-                cmds += "cmd package install-existing --user 0 $pkg"
-                cmds += "cmd package enable --user 0 $pkg"
-            }
-            App.prefs.getString("anim_orig", null)?.let { v ->
-                listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale").forEach { cmds += "settings put global $it $v" }
-            }
-            App.prefs.getStringSet("bg_always_applied", emptySet())!!.forEach { cmds += "cmd appops set $it RUN_ANY_IN_BACKGROUND default" }
-            cmds.chunked(20).forEach { Shell.run(it.joinToString(" ; ")) }
-            App.prefs.edit().remove("clean_log").remove("anim_orig").remove("anim_level").remove("bg_always_applied")
-                .remove(Lists.KEY_BG_ALWAYS).remove(Lists.KEY_FREEZE).apply()
+            Undo.cleaner()
             main.post { Toast.makeText(this, "Everything is back to how it was.", Toast.LENGTH_SHORT).show(); if (!isFinishing) build() }
         }
     }
