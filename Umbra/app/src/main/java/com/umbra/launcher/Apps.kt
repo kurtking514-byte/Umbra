@@ -50,7 +50,7 @@ object Apps {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     @Volatile private var iconLook = ""
-    private val iconPx by lazy { (52 * App.ctx.resources.displayMetrics.density).toInt() }
+    private val iconPx get() = (52 * App.ctx.resources.displayMetrics.density).toInt()
     private val counts get() = App.ctx.getSharedPreferences("counts", Context.MODE_PRIVATE)
     private val la get() = App.ctx.getSystemService(LauncherApps::class.java)
     private var watching = false
@@ -185,7 +185,7 @@ object Apps {
     @Suppress("UNUSED_PARAMETER")
     fun bindIcon(view: ImageView, e: AppEntry, sizePx: Int = 0) {
         view.tag = e.key
-        val look = IconLook.key()
+        val look = IconLook.key() + "/" + iconPx // a new display size draws them again too
         if (look != iconLook) { iconCache.evictAll(); iconLook = look } // shape, style or tint changed: draw again
         val hit = iconCache.get(e.key)
         if (hit != null) { view.setImageBitmap(hit); return }
@@ -197,7 +197,7 @@ object Apps {
                 if (e.user == android.os.Process.myUserHandle()) styled
                 else iconBitmap(App.ctx.packageManager.getUserBadgedIcon(BitmapDrawable(App.ctx.resources, styled), e.user), iconPx)
             }.getOrNull() ?: return@execute
-            if (IconLook.key() != look) return@execute // the look changed while drawing: the next bind draws it fresh
+            if (iconLook != look) return@execute // the look changed while drawing: the next bind draws it fresh
             iconCache.put(e.key, bmp)
             main.post { if (view.tag == e.key) view.setImageBitmap(bmp) }
         }

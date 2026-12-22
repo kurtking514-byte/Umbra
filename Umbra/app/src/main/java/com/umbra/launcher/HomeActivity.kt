@@ -56,6 +56,7 @@ class HomeActivity : Activity() {
     private var look = ""
     private var glow: HaloView? = null
     private var bigTime: TextClock? = null
+    private var bigTimePx = 0f
     private var line: View? = null
     private var lineColor = Ui.TEXT
     private var lineFade: android.animation.ValueAnimator? = null
@@ -69,7 +70,7 @@ class HomeActivity : Activity() {
     private lateinit var gestures: GestureDetector
     private var shownMode: Mode? = null
     private var charging = false
-    private var backCallback: Any? = null
+    private var live = false // in front, with its receivers on
     private val onModeChange: () -> Unit = { val before = shownMode; renderMode(animate = true); announce(before) }
     private var pickedMode: Mode? = null
     private var appsSlot: FrameLayout? = null
@@ -86,7 +87,7 @@ class HomeActivity : Activity() {
         picker = PickerLayer(this, onPick = { m -> closeLayers(); ModeEngine.switchTo(m) }, onClose = { closeLayers() })
         pinned = PinnedLayer(this) { closeLayers() }
         widgets = WidgetLayer(this) { closeLayers() }
-        bubbles = BubbleLayer(this, onPick = { m -> pickedMode = m; ModeEngine.switchTo(m) }, onDone = { watchBack(false) })
+        bubbles = BubbleLayer(this, onPick = { m -> pickedMode = m; ModeEngine.switchTo(m) }, onDone = {})
         glow?.let { g ->
             root.addView(g, FrameLayout.LayoutParams(MATCH, MATCH))
         }
@@ -103,6 +104,7 @@ class HomeActivity : Activity() {
         edgeToEdge(search.view, extraTop = dp(8), imeAware = true)
         edgeToEdge(picker.view, extraBottom = dp(12))
 
+        watchBack()
         gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 val sideways = abs(vx) > abs(vy) && abs(vx) > dpf(500)
@@ -136,7 +138,7 @@ class HomeActivity : Activity() {
     }
 
     private fun buildHome() {
-        home = vbox(Gravity.CENTER_HORIZONTAL).apply { setPadding(dp(24), 0, dp(24), 0) }
+        home = FitColumn(this) { fitClassic(it) }.apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(24), 0, dp(24), 0) }
 
         val top = hbox().apply { minimumHeight = dp(38) }
         backPill = makeBackPill()
@@ -170,6 +172,18 @@ class HomeActivity : Activity() {
         home.addView(hint, lp(WRAP, WRAP).margins(t = dp(8)))
     }
 
+    /** Small screens: a smaller clock first, then a smaller button, so the mode button is always whole. */
+    private fun fitClassic(step: Int) {
+        clock?.let {
+            it.setScale(when (step) { 0 -> 1f; 1 -> 0.82f; 2 -> 0.68f; 3 -> 0.55f; else -> 0.42f })
+            it.showDate(step < 4)
+            it.visibility = if (step < 5) View.VISIBLE else View.GONE
+        }
+        (extras.layoutParams as LinearLayout.LayoutParams).topMargin = dp(if (step == 0) 24 else 12)
+        hint.visibility = if (step < 3) View.VISIBLE else View.GONE
+        circle?.layoutParams?.let { it.width = dp(if (step < 4) 168 else 128); it.height = it.width }
+    }
+
     private fun makeBackPill() = text("", 13f, Ui.TEXT, Ui.MEDIUM).apply {
         background = pill(0xFF161618.toInt(), 100, Ui.LINE)
         setPadding(dp(14), dp(8), dp(14), dp(8))
@@ -179,15 +193,23 @@ class HomeActivity : Activity() {
 
     /** What the Home look depends on: if it changes in Settings, Home rebuilds itself. */
     private fun lookKey() = App.prefs.getString("home_style", "poster") + "/" + AppTime.enabled() + "/" + App.prefs.getString("halo", "strong") +
-        "/" + App.prefs.getString("home_apps", "all") + "/" + IconLook.shape() + IconLook.style()
+        "/" + App.prefs.getString("home_apps", "all") + "/" + IconLook.shape() + IconLook.style() + "/" + screenKey()
 
+    /** Sizes are worked out once, so Home also rebuilds when the screen changes: display size, fold, tablet turn. */
+    private fun screenKey() = resources.configuration.let { "${it.densityDpi}x${it.screenWidthDp}x${it.screenHeightDp}" }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Only while Home is in front. Behind a sideways game nothing is rebuilt; onResume checks again.
+        if (live && lookKey() != look) root.post { if (live && lookKey() != look) recreate() }
+    }
 
     /**
      * Poster look: day and date at the top, the app-time circle (or the mode's own panel), then at the bottom
      * a big time, a line in the mode's color and the mode's name. Tap the name for the bubble picker.
      */
     private fun buildPoster() {
-        home = vbox().apply { setPadding(dp(24), 0, dp(24), 0) }
+        home = FitColumn(this) { fitPoster(it) }.apply { setPadding(dp(24), 0, dp(24), 0) }
         val top = hbox()
         top.addView(TextClock(this).apply {
             format12Hour = "EEEE"; format24Hour = "EEEE"
@@ -206,12 +228,12 @@ class HomeActivity : Activity() {
         todoBox = vbox(Gravity.CENTER_HORIZONTAL)
         home.addView(todoBox, lp().margins(b = dp(18)))
 
-        val avail = resources.displayMetrics.widthPixels - dp(48)
+        bigTimePx = minOf(dpf(150), (resources.displayMetrics.widthPixels - dp(48)) / 2.35f)
         bigTime = TextClock(this).apply {
             format12Hour = "h:mm"; format24Hour = "H:mm"
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, 600, false)
             letterSpacing = -0.05f; includeFontPadding = false; maxLines = 1
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(dpf(150), avail / 2.35f))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, bigTimePx)
             setTextColor(Ui.TEXT)
         }
         home.addView(bigTime, lp(WRAP, WRAP).margins(l = -dp(4)))
@@ -235,6 +257,16 @@ class HomeActivity : Activity() {
         }
         home.addView(hint, lp().margins(t = dp(10)))
         glow = HaloView(this)
+    }
+
+    /** Small screens: gives up space step by step, so the mode's name (the way to switch) is always on screen. */
+    private fun fitPoster(step: Int) {
+        (extras.layoutParams as LinearLayout.LayoutParams).topMargin = dp(if (step == 0) 44 else 16)
+        hint.visibility = if (step < 2) View.VISIBLE else View.GONE
+        val clock = bigTime ?: return
+        clock.visibility = if (step < 4) View.VISIBLE else View.GONE
+        val px = bigTimePx * when (step) { 0 -> 1f; 1 -> 0.82f; 2 -> 0.68f; else -> 0.5f }
+        if (clock.textSize != px) clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, px)
     }
 
     /** The halo in the mode's colours (Settings → Look → Halo). It drifts in once, then sits still. */
@@ -301,7 +333,6 @@ class HomeActivity : Activity() {
         name.getLocationInWindow(at); bubbles.view.getLocationInWindow(base)
         val cx = at[0] - base[0] + dpf(60); val cy = at[1] - base[1] + name.height / 2f
         bubbles.announce(m, back = ModeEngine.reason == Reason.MANUAL, cx = cx, cy = cy)
-        watchBack(true)
     }
 
     /**
@@ -447,6 +478,7 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (lookKey() != look) { recreate(); return }
+        live = true
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         ModeEngine.listen(onModeChange)
         ModeEngine.onHomeShown()
@@ -462,7 +494,8 @@ class HomeActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        if (look != lookKey()) return
+        if (!live) return
+        live = false
         unregisterReceiver(batteryReceiver)
         ModeEngine.unlisten(onModeChange)
         search.hideKeyboard()
@@ -513,20 +546,18 @@ class HomeActivity : Activity() {
         if (search.isOpen) return
         picker.close(false); bubbles.close(false)
         search.open()
-        watchBack(true)
     }
 
     private fun openWidgets() {
         if (widgets.isOpen) return
         search.close(false); picker.close(false); bubbles.close(false); pinned.close(false)
         widgets.open()
-        watchBack(true)
     }
 
     /** A widget's "allow" or setup screen finished. */
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (widgets.onResult(requestCode, resultCode == RESULT_OK)) { if (widgets.isOpen) watchBack(true); return }
+        if (widgets.onResult(requestCode, resultCode == RESULT_OK)) return
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -534,12 +565,10 @@ class HomeActivity : Activity() {
         if (pinned.isOpen) return
         search.close(false); picker.close(false); bubbles.close(false)
         pinned.open()
-        watchBack(true)
     }
 
     private fun openPicker() {
         if (pickerStyle() == "bubbles") bubbles.open() else picker.open()
-        watchBack(true)
     }
 
     /** Bubbles or Bento (Settings → Look). Poster starts with Bubbles, Classic with Bento. */
@@ -551,28 +580,26 @@ class HomeActivity : Activity() {
         bubbles.close(animate)
         pinned.close(animate)
         widgets.close(animate)
-        watchBack(false)
     }
 
+    @SuppressLint("GestureBackNavigation") // Android 12 and older; newer ones use watchBack
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
         if (bubbles.isOpen && bubbles.back()) return
         if (pinned.isOpen && pinned.back()) return
         if (widgets.isOpen && widgets.back()) return
         if (search.isOpen || picker.isOpen || pinned.isOpen || bubbles.isOpen || widgets.isOpen) closeLayers()
     }
 
-    /** Android 13+ handles Back with callbacks; listen only while a layer is open. */
-    private fun watchBack(on: Boolean) {
+    /**
+     * Android 13+ handles Back with callbacks. Umbra always listens: without one, Back on an empty Home
+     * makes Android close Home and build it again from nothing.
+     */
+    private fun watchBack() {
         if (Build.VERSION.SDK_INT < 33) return
-        val d = onBackInvokedDispatcher
-        (backCallback as? OnBackInvokedCallback)?.let { d.unregisterOnBackInvokedCallback(it) }
-        backCallback = null
-        if (on) {
-            val cb = OnBackInvokedCallback { if (!(bubbles.isOpen && bubbles.back()) && !(pinned.isOpen && pinned.back()) && !(widgets.isOpen && widgets.back())) closeLayers() }
-            d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
-            backCallback = cb
-        }
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, OnBackInvokedCallback { goBack() })
     }
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))

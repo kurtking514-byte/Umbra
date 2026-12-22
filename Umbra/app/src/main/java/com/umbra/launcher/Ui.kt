@@ -273,3 +273,18 @@ fun Context.segmented(options: List<String>, selected: Int, accent: Int = Ui.TEX
 fun Context.startSafe(i: android.content.Intent): Boolean = try {
     startActivity(i); true
 } catch (_: Exception) { false }
+
+/** A column that asks [fit] for a smaller version (0 = full size, up to 5) until everything fits the height it has. */
+@SuppressLint("ViewConstructor")
+class FitColumn(ctx: Context, private val fit: (Int) -> Unit) : LinearLayout(ctx) {
+    init { orientation = VERTICAL }
+
+    override fun onMeasure(w: Int, h: Int) {
+        if (MeasureSpec.getMode(h) == MeasureSpec.EXACTLY) for (step in 0..5) {
+            fit(step)
+            super.onMeasure(w, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            if (measuredHeight <= MeasureSpec.getSize(h)) break
+        }
+        super.onMeasure(w, h)
+    }
+}

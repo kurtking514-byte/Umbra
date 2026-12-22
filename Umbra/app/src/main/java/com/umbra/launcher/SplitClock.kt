@@ -37,6 +37,8 @@ class SplitClock(ctx: Context) : LinearLayout(ctx) {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); typeface = Ui.REGULAR; setTextColor(Ui.DIM)
     }
     private var color = Ui.TEXT
+    private var base = 132f
+    private var scale = 1f
     private var fade: ValueAnimator? = null
 
     init {
@@ -65,8 +67,15 @@ class SplitClock(ctx: Context) : LinearLayout(ctx) {
     private fun paint(c: Int) { color = c; line.background = context.pill(c) }
 
     /** Smaller numbers when a mode shows its own panel (Study timer, Travel tiles) under the clock. */
-    fun setCompact(compact: Boolean) {
-        val size = if (compact) 92f else 132f
+    fun setCompact(compact: Boolean) { base = if (compact) 92f else 132f; resize() }
+
+    /** Small screens: Home asks for a smaller clock when not everything fits. */
+    fun setScale(s: Float) { if (s != scale) { scale = s; resize() } }
+
+    fun showDate(on: Boolean) { val v = if (on) VISIBLE else GONE; line.visibility = v; day.visibility = v; date.visibility = v }
+
+    private fun resize() {
+        val size = base * scale
         hours.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
         minutes.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
         // Pull the minutes up under the hours, like stacked type.
